@@ -22,6 +22,7 @@ import PartnerNetwork from './pages/PartnerNetwork';
 import WhereToBuy from './pages/WhereToBuy';
 import Projects from './pages/Projects';
 import VerifyCertificate from './pages/VerifyCertificate';
+import AmcServices from './pages/AmcServices';
 import './App.css';
 
 function ScrollTop() {
@@ -63,6 +64,9 @@ function App() {
             <Route path="/where-to-buy" element={<WhereToBuy />} />
             <Route path="/order" element={<Navigate to="/products" replace />} />
             <Route path="/projects" element={<Projects />} />
+            <Route path="/amc-services" element={<AmcServices />} />
+            <Route path="/amc" element={<Navigate to="/amc-services" replace />} />
+            <Route path="/services/amc" element={<Navigate to="/amc-services" replace />} />
             <Route path="/verify" element={<VerifyCertificate />} />
             <Route path="/verify-certificate" element={<VerifyCertificate />} />
             <Route path="/certificate/:certNumber" element={<VerifyCertificate />} />

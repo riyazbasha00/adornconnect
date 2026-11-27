@@ -7,6 +7,7 @@ const LOGO = 'https://adorn.ae/wp-content/uploads/2026/04/Adorn_Logo_Print_RGB-0
 const NAV_ITEMS = [
   { label: 'Home', to: '/' },
   { label: 'Portfolio', to: '/portfolio' },
+  { label: 'AMC Services', to: '/amc-services' },
   { label: 'Adorn Academy', to: '/academy' },
   { label: 'ADORN Insights', to: '/insights' },
   { label: 'Resources', to: '/resources' },

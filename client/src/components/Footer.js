@@ -76,6 +76,7 @@ export default function Footer() {
           <nav>
             <Link to="/">Home</Link>
             <Link to="/portfolio">Portfolio</Link>
+            <Link to="/amc-services">AMC Services</Link>
             <Link to="/academy">Adorn Academy</Link>
             <Link to="/verify" style={{ color: '#ff9a3d', fontWeight: 600 }}>Verify Certificate</Link>
             <Link to="/insights">ADORN Insights</Link>
