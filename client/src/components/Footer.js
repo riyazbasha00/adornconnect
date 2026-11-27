@@ -104,7 +104,11 @@ export default function Footer() {
 
       <div className="footer-bottom">
         <div className="container footer-bottom-inner">
-          <span className="fb-copy">&copy; {new Date().getFullYear()} <strong>ADORN</strong>. All rights reserved.</span>
+          <span className="fb-copy">
+            &copy; {new Date().getFullYear()} <strong>ADORN</strong>. All rights reserved.
+            <span className="fb-dot">&middot;</span>
+            Developed by <a href="https://riyazahamedm.netlify.app/" target="_blank" rel="noopener noreferrer" className="fb-dev-link">RA</a>
+          </span>
           <div className="fb-contact">
             <span><i className="fas fa-phone-alt"></i> +971 4 338 1499</span>
             <span className="fb-dot">&middot;</span>

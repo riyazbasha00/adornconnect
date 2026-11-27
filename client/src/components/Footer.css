@@ -122,6 +122,8 @@
 .footer-bottom{border-top:1px solid rgba(255,255,255,0.06);padding:20px 0}
 .footer-bottom-inner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.75rem;color:rgba(255,255,255,0.4)}
 .fb-copy strong{color:rgba(255,255,255,0.6)}
+.fb-dev-link{color:var(--orange, #ff9a3d);font-weight:700;text-decoration:none;transition:.2s}
+.fb-dev-link:hover{color:#fff;text-decoration:underline}
 .fb-contact{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:rgba(255,255,255,0.35)}
 .fb-contact i{color:var(--orange);margin-right:2px;font-size:.65rem}
 .fb-dot{color:rgba(255,255,255,0.15)}
