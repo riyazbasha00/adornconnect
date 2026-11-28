@@ -778,65 +778,6 @@
   transform: translateY(-1px);
 }
 
-.iso-footer-banner {
-  background: linear-gradient(135deg, #1f143d 0%, #2e1a5a 100%);
-  border-radius: 14px;
-  padding: 24px 28px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  color: #ffffff;
-}
-
-.ifb-left {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.ifb-left i {
-  font-size: 2rem;
-  color: #ff9a3d;
-  flex-shrink: 0;
-}
-
-.ifb-left strong {
-  display: block;
-  font-size: 1.05rem;
-  color: #ffffff;
-  margin-bottom: 4px;
-}
-
-.ifb-left p {
-  font-size: 0.86rem;
-  color: #cbd5e1;
-  margin: 0;
-  line-height: 1.5;
-}
-
-.ifb-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  background: #25d366;
-  color: #ffffff !important;
-  font-size: 0.88rem;
-  font-weight: 700;
-  border-radius: 8px;
-  text-decoration: none;
-  white-space: nowrap;
-  transition: all 0.2s ease;
-  flex-shrink: 0;
-}
-
-.ifb-btn:hover {
-  background: #20ba5a;
-  transform: translateY(-2px);
-  box-shadow: 0 4px 14px rgba(37, 211, 102, 0.4);
-}
-
 /* === In-Browser PDF Preview Modal === */
 .iso-modal-overlay {
   position: fixed;
@@ -1030,14 +971,6 @@
 @media (max-width: 768px) {
   .iso-grid {
     grid-template-columns: 1fr;
-  }
-  .iso-footer-banner {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .ifb-btn {
-    width: 100%;
-    justify-content: center;
   }
   .iso-modal-container {
     height: 95vh;

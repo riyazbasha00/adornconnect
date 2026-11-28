@@ -327,23 +327,7 @@ export default function Resources() {
             ))}
           </div>
 
-          <div className="iso-footer-banner">
-            <div className="ifb-left">
-              <i className="fas fa-check-double"></i>
-              <div>
-                <strong>Need an Official Signed/Stamped Copy for a UAE Tender?</strong>
-                <p>We provide full corporate compliance dossiers including Dubai DED Trade License, Chamber of Commerce, and ISO credentials.</p>
-              </div>
-            </div>
-            <a
-              href="https://wa.me/971526387275?text=Hello%20ADORN%2C%20I%20need%20the%20complete%20ISO%20compliance%20submittal%20dossier%20for%20our%20project."
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ifb-btn"
-            >
-              <i className="fab fa-whatsapp"></i> Request Compliance Pack
-            </a>
-          </div>
+
         </section>
 
         {/* ══════════════════════════════════════════════
