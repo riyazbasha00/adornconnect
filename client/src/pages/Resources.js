@@ -4,6 +4,90 @@ import { SEO } from '../components/SEO';
 import { fetchDownloads, imgUrl } from '../api';
 import './Resources.css';
 
+// 4 Official ISO Certifications
+const ISO_CERTIFICATES = [
+  {
+    id: 'iso-9001',
+    code: 'ISO 9001:2015',
+    type: 'QMS CERTIFICATE',
+    system: 'Quality Management System',
+    certNo: 'AE 10001497/01/Q',
+    color: '#322160',
+    accent: '#6D3BFF',
+    icon: 'fa-award',
+    badge: 'Quality Standard',
+    issueDate: '20 May 2026',
+    expiryDate: '19 May 2027',
+    recertDue: '19 May 2029',
+    fileUrl: '/certificates/ISO-9001-2015-Certificate-ADORN.pdf',
+    fileName: 'ISO-9001-2015-Certificate-ADORN.pdf',
+    scope: 'Computers & Peripheral Equipment Trading, IT Infrastructure, Mobile Phone and Accessories Trading.',
+    issuer: 'LEMS Quality & Standardization Certificates Issuing Services',
+    accreditation: 'ASCB (Accreditation Services Worldwide, USA)',
+    regOffice: 'Office No.1405, Mazaya Business Avenue-BB1, JLT, Dubai, UAE'
+  },
+  {
+    id: 'iso-14001',
+    code: 'ISO 14001:2015',
+    type: 'EMS CERTIFICATE',
+    system: 'Environmental Management System',
+    certNo: 'AE 10001497/02/E',
+    color: '#059669',
+    accent: '#10b981',
+    icon: 'fa-leaf',
+    badge: 'Environmental Standard',
+    issueDate: '20 May 2026',
+    expiryDate: '19 May 2027',
+    recertDue: '19 May 2029',
+    fileUrl: '/certificates/ISO-14001-2015-Certificate-ADORN.pdf',
+    fileName: 'ISO-14001-2015-Certificate-ADORN.pdf',
+    scope: 'Computers & Peripheral Equipment Trading, IT Infrastructure, Mobile Phone and Accessories Trading.',
+    issuer: 'LEMS Quality & Standardization Certificates Issuing Services',
+    accreditation: 'ASCB (Accreditation Services Worldwide, USA)',
+    regOffice: 'Office No.1405, Mazaya Business Avenue-BB1, JLT, Dubai, UAE'
+  },
+  {
+    id: 'iso-27001',
+    code: 'ISO 27001:2022',
+    type: 'ISMS CERTIFICATE',
+    system: 'Information Security Management System',
+    certNo: 'AE 10001497/06/IT',
+    color: '#1e40af',
+    accent: '#3b82f6',
+    icon: 'fa-shield-alt',
+    badge: 'Information Security',
+    issueDate: '20 May 2026',
+    expiryDate: '19 May 2027',
+    recertDue: '19 May 2029',
+    fileUrl: '/certificates/ISO-27001-2022-Certificate-ADORN.pdf',
+    fileName: 'ISO-27001-2022-Certificate-ADORN.pdf',
+    scope: 'Computers & Peripheral Equipment Trading, IT Infrastructure, Mobile Phone and Accessories Trading.',
+    issuer: 'LEMS Quality & Standardization Certificates Issuing Services',
+    accreditation: 'ASCB (Accreditation Services Worldwide, USA)',
+    regOffice: 'Office No.1405, Mazaya Business Avenue-BB1, JLT, Dubai, UAE'
+  },
+  {
+    id: 'iso-45001',
+    code: 'ISO 45001:2018',
+    type: 'OHSMS CERTIFICATE',
+    system: 'Occupational Health & Safety Management System',
+    certNo: 'AE 10001497/03/H',
+    color: '#b91c1c',
+    accent: '#ef4444',
+    icon: 'fa-hard-hat',
+    badge: 'Health & Safety',
+    issueDate: '20 May 2026',
+    expiryDate: '19 May 2027',
+    recertDue: '19 May 2029',
+    fileUrl: '/certificates/ISO-45001-2018-Certificate-ADORN.pdf',
+    fileName: 'ISO-45001-2018-Certificate-ADORN.pdf',
+    scope: 'Computers & Peripheral Equipment Trading, IT Infrastructure, Mobile Phone and Accessories Trading.',
+    issuer: 'LEMS Quality & Standardization Certificates Issuing Services',
+    accreditation: 'ASCB (Accreditation Services Worldwide, USA)',
+    regOffice: 'Office No.1405, Mazaya Business Avenue-BB1, JLT, Dubai, UAE'
+  }
+];
+
 const OFFICIAL_RESOURCES = [
   {
     id: 'product-catalogue',
@@ -47,11 +131,11 @@ const OFFICIAL_RESOURCES = [
   },
   {
     id: 'compliance-documents',
-    resource: 'Compliance Documents',
+    resource: 'Compliance Documents & ISO Certificates',
     desc: 'ISO 9001/14001/27001/45001 certificates, UAE trade license',
     icon: 'fa-award',
-    badge: 'Governance & Licensing',
-    scope: 'ISO 9001, 14001, 27001, 45001 certificates (LEMS-certified), Dubai DED trade license, and registrations.',
+    badge: '4 Official Certificates',
+    scope: 'ISO 9001, 14001, 27001, 45001 certificates (LEMS-certified & ASCB-accredited), DED trade license.',
   },
   {
     id: 'brochures',
@@ -105,8 +189,8 @@ function getFileIcon(name) {
 
 export default function Resources() {
   const [downloads, setDownloads] = useState([]);
-  const [activeCategory, setActiveCategory] = useState('all');
   const [loading, setLoading] = useState(true);
+  const [previewCert, setPreviewCert] = useState(null);
 
   useEffect(() => {
     fetchDownloads()
@@ -117,16 +201,17 @@ export default function Resources() {
       .catch(() => setLoading(false));
   }, []);
 
-  const filteredDownloads =
-    activeCategory === 'all'
-      ? downloads
-      : downloads.filter((d) => d.category === activeCategory);
+  const scrollToIso = (e) => {
+    e.preventDefault();
+    const el = document.getElementById('iso-certificates');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <div className="resources-page">
       <SEO
-        title="RESOURCES — Resource Library & Technical Documentation"
-        description="ADORN’s resource library provides technical documentation, product catalogues, datasheets, installation guides, certifications, and project support materials."
+        title="RESOURCES & ISO Certificates — Resource Library & Technical Documentation"
+        description="Download and view official ADORN ISO certifications (ISO 9001:2015, ISO 14001:2015, ISO 27001:2022, ISO 45001:2018), product catalogues, datasheets, and tender submittal materials in Dubai, UAE."
         url="/resources"
       />
 
@@ -141,12 +226,14 @@ export default function Resources() {
               RESOURCES &amp; <span className="hl">Resource Library</span>
             </h1>
             <p className="res-hero-lead">
-              ADORN’s resource library provides technical documentation, product information, and project support materials for installers, designers, consultants, and engineers.
+              ADORN’s resource library provides technical documentation, product information, official ISO certificates, and project support materials for installers, designers, consultants, and engineers.
             </p>
             <div className="res-hero-tags">
+              <a href="#iso-certificates" onClick={scrollToIso} className="r-tag r-tag-active">
+                <i className="fas fa-award"></i> ISO Certificates (View PDF)
+              </a>
               <span className="r-tag"><i className="fas fa-check-circle"></i> Complete 2026 Catalogue</span>
               <span className="r-tag"><i className="fas fa-check-circle"></i> Engineering Datasheets</span>
-              <span className="r-tag"><i className="fas fa-check-circle"></i> ISO &amp; Third-Party Certifications</span>
               <span className="r-tag"><i className="fas fa-check-circle"></i> Tender Submittal Support</span>
             </div>
           </div>
@@ -154,6 +241,111 @@ export default function Resources() {
       </section>
 
       <div className="container res-body">
+        {/* ══════════════════════════════════════════════
+            0. ISO CERTIFICATIONS SECTION (NEW DIRECT VIEW)
+        ══════════════════════════════════════════════ */}
+        <section className="res-section iso-section" id="iso-certificates">
+          <div className="res-section-header">
+            <div className="res-sec-icon" style={{ background: 'rgba(109, 59, 255, 0.1)', color: '#6d3bff' }}>
+              <i className="fas fa-award"></i>
+            </div>
+            <div>
+              <span className="res-tag">Governance &amp; Accreditation</span>
+              <h2>Official ISO Certifications</h2>
+              <p>
+                ADORN INFORMATION TECHNOLOGY SYSTEMS LLC is independently audited and certified under international management system standards. View and verify original certificates in your browser.
+              </p>
+            </div>
+          </div>
+
+          <div className="iso-grid">
+            {ISO_CERTIFICATES.map((cert) => (
+              <div key={cert.id} className="iso-card" style={{ '--card-accent': cert.accent }}>
+                <div className="iso-card-top">
+                  <div className="iso-icon-box" style={{ background: `${cert.accent}15`, color: cert.accent }}>
+                    <i className={`fas ${cert.icon}`}></i>
+                  </div>
+                  <div className="iso-badges">
+                    <span className="iso-type-badge">{cert.type}</span>
+                    <span className="iso-verified-badge"><i className="fas fa-shield-alt"></i> Verified</span>
+                  </div>
+                </div>
+
+                <div className="iso-card-main">
+                  <h3 className="iso-code">{cert.code}</h3>
+                  <p className="iso-system">{cert.system}</p>
+                  
+                  <div className="iso-meta-block">
+                    <div className="iso-meta-row">
+                      <span className="im-label">Certificate No:</span>
+                      <strong className="im-val im-cert-no">{cert.certNo}</strong>
+                    </div>
+                    <div className="iso-meta-row">
+                      <span className="im-label">Issued Date:</span>
+                      <span className="im-val">{cert.issueDate}</span>
+                    </div>
+                    <div className="iso-meta-row">
+                      <span className="im-label">Expiry Date:</span>
+                      <span className="im-val">{cert.expiryDate}</span>
+                    </div>
+                    <div className="iso-meta-row">
+                      <span className="im-label">Re-certification:</span>
+                      <span className="im-val">{cert.recertDue}</span>
+                    </div>
+                  </div>
+
+                  <div className="iso-scope-box">
+                    <span className="iso-scope-label">Certified Scope:</span>
+                    <p className="iso-scope-text">{cert.scope}</p>
+                  </div>
+
+                  <div className="iso-accreditation-note">
+                    <i className="fas fa-certificate"></i>
+                    <span>Accredited by <strong>ASCB (USA)</strong> &bull; Issued by <strong>LEMS</strong></span>
+                  </div>
+                </div>
+
+                <div className="iso-card-actions">
+                  <button
+                    type="button"
+                    className="iso-btn-preview"
+                    onClick={() => setPreviewCert(cert)}
+                    title="View Certificate PDF"
+                  >
+                    <i className="fas fa-file-pdf"></i> View Certificate
+                  </button>
+                  <a
+                    href={cert.fileUrl}
+                    download={cert.fileName}
+                    className="iso-btn-download"
+                    title="Download certificate PDF"
+                  >
+                    <i className="fas fa-download"></i> Download
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="iso-footer-banner">
+            <div className="ifb-left">
+              <i className="fas fa-check-double"></i>
+              <div>
+                <strong>Need an Official Signed/Stamped Copy for a UAE Tender?</strong>
+                <p>We provide full corporate compliance dossiers including Dubai DED Trade License, Chamber of Commerce, and ISO credentials.</p>
+              </div>
+            </div>
+            <a
+              href="https://wa.me/971526387275?text=Hello%20ADORN%2C%20I%20need%20the%20complete%20ISO%20compliance%20submittal%20dossier%20for%20our%20project."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="ifb-btn"
+            >
+              <i className="fab fa-whatsapp"></i> Request Compliance Pack
+            </a>
+          </div>
+        </section>
+
         {/* ══════════════════════════════════════════════
             1. OFFICIAL RESOURCE LIBRARY TABLE
         ══════════════════════════════════════════════ */}
@@ -203,15 +395,27 @@ export default function Resources() {
                       </div>
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      <a
-                        href={`https://wa.me/971526387275?text=Hello%20ADORN%2C%20please%20send%20me%20the%20${encodeURIComponent(item.resource)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="res-access-btn"
-                        title={`Request ${item.resource}`}
-                      >
-                        <i className="fas fa-download"></i> Request
-                      </a>
+                      {item.id === 'compliance-documents' ? (
+                        <a
+                          href="#iso-certificates"
+                          onClick={scrollToIso}
+                          className="res-access-btn"
+                          title="View ISO Certificates"
+                          style={{ background: '#322160', color: '#ffffff' }}
+                        >
+                          <i className="fas fa-file-pdf"></i> View ISO
+                        </a>
+                      ) : (
+                        <a
+                          href={`https://wa.me/971526387275?text=Hello%20ADORN%2C%20please%20send%20me%20the%20${encodeURIComponent(item.resource)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="res-access-btn"
+                          title={`Request ${item.resource}`}
+                        >
+                          <i className="fas fa-download"></i> Request
+                        </a>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -249,14 +453,25 @@ export default function Resources() {
                   <span>{r.scope}</span>
                 </div>
                 <div className="rc-actions">
-                  <a
-                    href={`https://wa.me/971526387275?text=Hello%20ADORN%2C%20I%20would%20like%20to%20request%20the%20${encodeURIComponent(r.resource)}`}
-                    className="rc-btn"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <i className="fab fa-whatsapp"></i> Inquire Document
-                  </a>
+                  {r.id === 'compliance-documents' ? (
+                    <a
+                      href="#iso-certificates"
+                      onClick={scrollToIso}
+                      className="rc-btn"
+                      style={{ background: '#322160', color: '#fff' }}
+                    >
+                      <i className="fas fa-file-pdf"></i> View 4 ISO Certificates
+                    </a>
+                  ) : (
+                    <a
+                      href={`https://wa.me/971526387275?text=Hello%20ADORN%2C%20I%20would%20like%20to%20request%20the%20${encodeURIComponent(r.resource)}`}
+                      className="rc-btn"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <i className="fab fa-whatsapp"></i> Inquire Document
+                    </a>
+                  )}
                 </div>
               </div>
             ))}
@@ -323,7 +538,80 @@ export default function Resources() {
           </div>
         </div>
       </div>
+
+      {/* ══════════════════════════════════════════════
+          IN-BROWSER PDF PREVIEW MODAL
+      ══════════════════════════════════════════════ */}
+      {previewCert && (
+        <div className="iso-modal-overlay" onClick={() => setPreviewCert(null)}>
+          <div className="iso-modal-container" onClick={(e) => e.stopPropagation()}>
+            <div className="iso-modal-header">
+              <div className="iso-modal-title-wrap">
+                <div className="iso-modal-top-tags">
+                  <span className="iso-modal-type">{previewCert.type}</span>
+                  <span className="iso-modal-verified">
+                    <i className="fas fa-check-circle"></i> Authenticated ISO Certificate
+                  </span>
+                </div>
+                <h3>{previewCert.code} &bull; {previewCert.system}</h3>
+                <p className="iso-modal-meta">
+                  Certificate No: <strong>{previewCert.certNo}</strong> &bull; Validity: {previewCert.issueDate} &ndash; {previewCert.expiryDate}
+                </p>
+              </div>
+
+              <div className="iso-modal-actions">
+                <a
+                  href={previewCert.fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="iso-modal-btn iso-modal-btn-open"
+                  title="Open full PDF in dedicated browser tab"
+                >
+                  <i className="fas fa-external-link-alt"></i> Open Full View
+                </a>
+                <a
+                  href={previewCert.fileUrl}
+                  download={previewCert.fileName}
+                  className="iso-modal-btn iso-modal-btn-dl"
+                  title="Download Certificate PDF"
+                >
+                  <i className="fas fa-download"></i> Download
+                </a>
+                <button
+                  type="button"
+                  className="iso-modal-close"
+                  onClick={() => setPreviewCert(null)}
+                  aria-label="Close Preview"
+                >
+                  <i className="fas fa-times"></i>
+                </button>
+              </div>
+            </div>
+
+            <div className="iso-modal-body">
+              <iframe
+                src={previewCert.fileUrl}
+                title={`${previewCert.code} - ${previewCert.system}`}
+                className="iso-pdf-iframe"
+              />
+            </div>
+
+            <div className="iso-modal-footer">
+              <span>
+                <i className="fas fa-info-circle"></i> Certified Organization: <strong>ADORN INFORMATION TECHNOLOGY SYSTEMS LLC</strong> (Mazaya Business Avenue-BB1, JLT, Dubai, UAE)
+              </span>
+              <a
+                href={previewCert.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="iso-modal-footer-link"
+              >
+                Having trouble viewing? Click here to open PDF directly in a new tab &rarr;
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
