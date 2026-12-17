@@ -1,0 +1,70 @@
+[
+  {
+    "id": "ERP-USR-XPRO4A",
+    "username": "saima",
+    "passwordHash": "c2c60490a3fe66f1ab20cb6956b8851e:deb756b2327305157bdd0e39254fb28e790aa705f911187c01fd2a90a214ee4c612f2d366d8e2ea28f1568b763311509923dcf28f3fd4cb9ce38fff032f3083a",
+    "fullName": "Saima Batool",
+    "role": "User",
+    "department": "Operations",
+    "active": true,
+    "created_at": "2026-12-17T19:16:54.567Z",
+    "lastLogin": "2026-12-17T21:14:37.771Z",
+    "signature": "",
+    "updated_at": "2026-12-17T20:35:55.005Z"
+  },
+  {
+    "id": "ERP-USR-SAJJRN",
+    "username": "faisal",
+    "passwordHash": "ef7c3fea54428644e214ec540ece9a42:48bb7679234738e1a4c6059d4a90aabca33de21b914a44e55de204cca16d2e16b68b066fba0cd91a34499231efb325f3838c58b1585e8816ba5831434f9f3ff6",
+    "fullName": "Faisal Tramboo",
+    "role": "Manager",
+    "department": "Operations",
+    "active": true,
+    "created_at": "2026-12-17T20:36:40.417Z",
+    "lastLogin": "2026-12-17T20:50:28.263Z"
+  },
+  {
+    "id": "ERP-USR-LIHVG0",
+    "username": "chandana",
+    "passwordHash": "3dfe5a101dbbbf4e0a32dc6c66581364:688e9fdeef9aa7b3b43d208a9a8693bb07c549449ab6a4ca67392b812177d4d65043dd88eb70792a3c3078907e17e478f89d1867abe4f5e85b68437ea884b596",
+    "fullName": "Chandana P Gopinath",
+    "role": "User",
+    "department": "Operations",
+    "active": true,
+    "created_at": "2026-12-17T20:59:23.716Z",
+    "lastLogin": null
+  },
+  {
+    "id": "ERP-USR-M1P9GD",
+    "username": "reeba",
+    "passwordHash": "483e957752369e5166192e37d6d6e108:7b0c0fd4f0542cb81fa556a0c84d12e6834522ab090b60e995c617dbc2a317dc40236a3baa796dd454fa188b36239f2278d036ddf18f8e9de02d2c770cbafd1a",
+    "fullName": "Reeba Roy",
+    "role": "User",
+    "department": "Operations",
+    "active": true,
+    "created_at": "2026-12-17T20:59:48.612Z",
+    "lastLogin": "2026-12-17T21:02:39.669Z"
+  },
+  {
+    "id": "ERP-USR-N2HETT",
+    "username": "meheik",
+    "passwordHash": "0ea1ee80a3f188a55097a89721d3176f:844c0a4849bfcb4f5b018d0b36ce7477fb29738fc0fe9294a69d611ad1e40cba23bfe5bfb3d3d5d52d8485dbfb9d71b8d7767b1930794506e389fdb34f56a430",
+    "fullName": "Meheik",
+    "role": "User",
+    "department": "Operations",
+    "active": true,
+    "created_at": "2026-12-17T21:00:36.276Z",
+    "lastLogin": null
+  },
+  {
+    "id": "ERP-USR-NS06AR",
+    "username": "sumaya",
+    "passwordHash": "e6ac91a0f4a5ee41f2f70c9d3b720c49:eff90d1bd42742cb41ff31fb4c81498c3f5aa0a2d8f44e89c79a2a5e344e7e54c9562107202c943901336572458af61446e8584bf790d837ac933bf9bb1653be",
+    "fullName": "Sumaya Tramboo",
+    "role": "Manager",
+    "department": "Operations",
+    "active": true,
+    "created_at": "2026-12-17T21:01:09.357Z",
+    "lastLogin": null
+  }
+]

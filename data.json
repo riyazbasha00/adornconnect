@@ -1281,7 +1281,7 @@
       "department": "IT & Operations",
       "active": true,
       "created_at": "2026-12-17T19:03:34.600Z",
-      "lastLogin": "2026-12-17T20:56:22.121Z"
+      "lastLogin": "2026-12-17T21:22:49.670Z"
     },
     {
       "id": "ERP-USR-XPRO4A",
@@ -1292,7 +1292,7 @@
       "department": "Operations",
       "active": true,
       "created_at": "2026-12-17T19:16:54.567Z",
-      "lastLogin": "2026-12-17T20:49:14.665Z",
+      "lastLogin": "2026-12-17T21:14:37.771Z",
       "signature": "",
       "updated_at": "2026-12-17T20:35:55.005Z"
     },
@@ -1481,5 +1481,6 @@
     "soSeparator": "-",
     "soSeqDigits": 4,
     "soNextSequence": 1
-  }
+  },
+  "erpInitialUsersSynced": true
 }

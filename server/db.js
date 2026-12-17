@@ -131,6 +131,29 @@ function load() {
         save();
       }
     }
+
+    if (!data.erpInitialUsersSynced) {
+      try {
+        const seedPath = path.join(__dirname, 'erp-seed-users.json');
+        if (fs.existsSync(seedPath)) {
+          const seedUsers = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+          if (Array.isArray(seedUsers)) {
+            const existingNames = new Set(data.erpUsers.map(u => (u.username || '').toLowerCase()));
+            seedUsers.forEach(su => {
+              const uname = (su.username || '').toLowerCase();
+              if (uname && !existingNames.has(uname)) {
+                data.erpUsers.push(su);
+                existingNames.add(uname);
+              }
+            });
+          }
+        }
+      } catch (e) {
+        console.error('Failed to sync initial ERP users:', e);
+      }
+      data.erpInitialUsersSynced = true;
+      save();
+    }
   }
   return data;
 }
