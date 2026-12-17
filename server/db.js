@@ -1,5 +1,36 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+
+function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+function verifyPassword(password, storedHash) {
+  if (!storedHash || !storedHash.includes(':')) return false;
+  const [salt, keyHex] = storedHash.split(':');
+  const keyBuf = Buffer.from(keyHex, 'hex');
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  if (keyBuf.length !== derived.length) return false;
+  return crypto.timingSafeEqual(keyBuf, derived);
+}
+
+function defaultErpUsers() {
+  return [
+    {
+      id: 'ERP-USR-001',
+      username: 'admin',
+      passwordHash: hashPassword('adorn@2026'),
+      fullName: 'ADORN Super Admin',
+      role: 'Super Admin',
+      department: 'IT & Operations',
+      active: true,
+      created_at: new Date().toISOString(),
+      lastLogin: null
+    }
+  ];
+}
 
 const candidateDataPaths = [
   path.join(__dirname, '..', 'data.json'),
@@ -80,6 +111,26 @@ function load() {
     if (!data.banner) data.banner = { images: [] };
     if (!data.downloads) data.downloads = [];
     if (!data.enrollments) data.enrollments = [];
+    if (!data.certificates) data.certificates = [];
+    if (!data.erpSettings || typeof data.erpSettings !== 'object') {
+      data.erpSettings = defaultErpSettings();
+      save();
+    }
+    if (!Array.isArray(data.salesOrders)) {
+      data.salesOrders = defaultSalesOrders();
+      save();
+    }
+    if (!Array.isArray(data.erpUsers) || data.erpUsers.length === 0) {
+      data.erpUsers = defaultErpUsers();
+      save();
+    } else {
+      const rootAdmin = data.erpUsers.find(u => (u.username || '').toLowerCase() === 'admin');
+      if (rootAdmin && rootAdmin.role === 'Administrator') {
+        rootAdmin.role = 'Super Admin';
+        if (rootAdmin.fullName === 'ADORN ERP Administrator') rootAdmin.fullName = 'ADORN Super Admin';
+        save();
+      }
+    }
   }
   return data;
 }
@@ -310,6 +361,496 @@ function deleteCertificate(id) {
   return true;
 }
 
+function sanitizeErpUser(user) {
+  if (!user) return null;
+  const { passwordHash, ...safe } = user;
+  return safe;
+}
+
+function findErpUserByUsername(username) {
+  if (!username) return null;
+  const clean = username.toString().trim().toLowerCase();
+  const users = load().erpUsers || [];
+  return users.find(u => (u.username || '').toLowerCase() === clean) || null;
+}
+
+function authenticateErpUser(username, password) {
+  const user = findErpUserByUsername(username);
+  if (!user || user.active === false) return null;
+  if (!verifyPassword(password, user.passwordHash)) return null;
+  user.lastLogin = new Date().toISOString();
+  save();
+  return sanitizeErpUser(user);
+}
+
+function updateErpUserPassword(username, currentPassword, newPassword) {
+  const d = load();
+  const clean = (username || '').toString().trim().toLowerCase();
+  const idx = (d.erpUsers || []).findIndex(u => (u.username || '').toLowerCase() === clean);
+  if (idx === -1) return { ok: false, error: 'User not found' };
+  if (!verifyPassword(currentPassword, d.erpUsers[idx].passwordHash)) {
+    return { ok: false, error: 'Current password is incorrect' };
+  }
+  d.erpUsers[idx].passwordHash = hashPassword(newPassword);
+  d.erpUsers[idx].updated_at = new Date().toISOString();
+  save();
+  return { ok: true, user: sanitizeErpUser(d.erpUsers[idx]) };
+}
+
+function getErpUsers() {
+  return (load().erpUsers || []).map(sanitizeErpUser);
+}
+
+function createErpUser({ fullName, username, password, role, department }) {
+  const d = load();
+  if (!Array.isArray(d.erpUsers)) d.erpUsers = defaultErpUsers();
+
+  const cleanUsername = (username || '').toString().trim().toLowerCase();
+  const cleanName = (fullName || '').toString().trim();
+
+  if (!cleanName) return { ok: false, error: 'Name is required.' };
+  if (!cleanUsername || !/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
+    return { ok: false, error: 'Username must be 3-32 characters (letters, numbers, dot, dash, or underscore).' };
+  }
+  if (!password || String(password).length < 4) {
+    return { ok: false, error: 'Password must be at least 4 characters.' };
+  }
+  if (d.erpUsers.some(u => (u.username || '').toLowerCase() === cleanUsername)) {
+    return { ok: false, error: 'Username already exists.' };
+  }
+
+  const newUser = {
+    id: 'ERP-USR-' + Date.now().toString(36).toUpperCase().slice(-4) + Math.random().toString(36).slice(2, 4).toUpperCase(),
+    username: cleanUsername,
+    passwordHash: hashPassword(password),
+    fullName: cleanName,
+    role: (role || 'User').trim() || 'User',
+    department: (department || 'General').trim() || 'General',
+    active: true,
+    created_at: new Date().toISOString(),
+    lastLogin: null
+  };
+
+  d.erpUsers.push(newUser);
+  save();
+  return { ok: true, user: sanitizeErpUser(newUser) };
+}
+
+function updateErpUser(id, updates) {
+  const d = load();
+  if (!Array.isArray(d.erpUsers)) return { ok: false, error: 'No users found' };
+  const idx = d.erpUsers.findIndex(u => u.id === id);
+  if (idx === -1) return { ok: false, error: 'User not found' };
+
+  const target = d.erpUsers[idx];
+  if ((target.username || '').toLowerCase() === 'admin' && updates.active === false) {
+    return { ok: false, error: 'Primary Super Admin cannot be disabled.' };
+  }
+
+  if (typeof updates.active === 'boolean') target.active = updates.active;
+  if (typeof updates.fullName === 'string' && updates.fullName.trim()) target.fullName = updates.fullName.trim();
+  if (typeof updates.role === 'string' && updates.role.trim()) target.role = updates.role.trim();
+  if (typeof updates.department === 'string' && updates.department.trim()) target.department = updates.department.trim();
+  if (typeof updates.password === 'string' && updates.password.length >= 4) {
+    target.passwordHash = hashPassword(updates.password);
+  }
+  target.updated_at = new Date().toISOString();
+
+  save();
+  return { ok: true, user: sanitizeErpUser(target) };
+}
+
+function updateErpUserSignature(username, signature) {
+  const d = load();
+  const clean = (username || '').toString().trim().toLowerCase();
+  const idx = (d.erpUsers || []).findIndex(u => (u.username || '').toLowerCase() === clean);
+  if (idx === -1) return { ok: false, error: 'User not found' };
+  d.erpUsers[idx].signature = signature || '';
+  d.erpUsers[idx].updated_at = new Date().toISOString();
+  save();
+  return { ok: true, user: sanitizeErpUser(d.erpUsers[idx]) };
+}
+
+function deleteErpUser(id, currentUsername) {
+  const d = load();
+  if (!Array.isArray(d.erpUsers)) return { ok: false, error: 'User not found' };
+  const target = d.erpUsers.find(u => u.id === id);
+  if (!target) return { ok: false, error: 'User not found' };
+  if ((target.username || '').toLowerCase() === 'admin') {
+    return { ok: false, error: 'Primary Super Admin cannot be deleted.' };
+  }
+  if ((target.username || '').toLowerCase() === (currentUsername || '').toLowerCase()) {
+    return { ok: false, error: 'You cannot delete your own active account.' };
+  }
+  d.erpUsers = d.erpUsers.filter(u => u.id !== id);
+  save();
+  return { ok: true };
+}
+
+function defaultSalesOrders() {
+  const sample1Items = normalizeOrderItems([
+    { partNo: 'IPH16PM-256', colours: 'Desert Titanium', qty: 20, salesPrice: 1180, purchasePrice: 1120, supplierTerms: 'Al Masaood Mobile / CDC 15 Days' },
+    { partNo: 'S25U-512', colours: 'Titanium Black', qty: 15, salesPrice: 1090, purchasePrice: 1025, supplierTerms: 'Jebel Ali Telecom / Cash' }
+  ]);
+  const sample2Items = normalizeOrderItems([
+    { partNo: 'MBA-M3-16-512', colours: 'Midnight', qty: 10, salesPrice: 1240, purchasePrice: 1170, supplierTerms: 'Gulf Tech Dist / 30 Days PDC' }
+  ]);
+
+  return [
+    {
+      id: 'SO-2026-0001',
+      soNumber: 'SO-2026-0001',
+      salesOrderNo: 'SO-2026-0001',
+      orderDate: '2026-12-10',
+      salesPerson: 'Sales Executive',
+      customerName: 'Emirates Horizon Trading LLC',
+      currentExposure: 'AED 45,000',
+      supplierLpoNo: 'LPO-EHT-8821',
+      paymentTermsCustomer: '30 Days PDC',
+      localExport: 'Local',
+      tradeLicenseVat: 'TL-998120 / TRN 100492817200003',
+      verified: 'Yes',
+      pdcInHand: 'AED 85,000',
+      idPpEid: '784-1988-4829102-1',
+      status: 'Confirmed',
+      items: sample1Items,
+      ...computeOrderTotals(sample1Items),
+      remarks: 'Deliver to Deira Main Warehouse before 4 PM.',
+      approvedBy: 'Faisal',
+      creditOfficer: 'Chandana',
+      creditController: 'Sumaya',
+      preparedBy: 'Sales Executive',
+      createdBy: 'sales',
+      createdByName: 'Sales Executive',
+      created_at: '2026-12-10T09:15:00.000Z'
+    },
+    {
+      id: 'SO-2026-0002',
+      soNumber: 'SO-2026-0002',
+      salesOrderNo: 'SO-2026-0002',
+      orderDate: '2026-12-14',
+      salesPerson: 'Sales Executive',
+      customerName: 'Gulf Secure Systems FZCO',
+      currentExposure: 'AED 12,500',
+      supplierLpoNo: 'LPO-GS-419',
+      paymentTermsCustomer: '100% TT Advance',
+      localExport: 'Export',
+      tradeLicenseVat: 'JAFZA-44120 / Export Exempt',
+      verified: 'Yes',
+      pdcInHand: 'N/A (TT)',
+      idPpEid: 'P-99482101',
+      status: 'Processing',
+      items: sample2Items,
+      ...computeOrderTotals(sample2Items),
+      remarks: 'Air freight packing list & COO required.',
+      approvedBy: 'Faisal',
+      creditOfficer: 'Chandana',
+      creditController: 'Sumaya',
+      preparedBy: 'Sales Executive',
+      createdBy: 'sales',
+      createdByName: 'Sales Executive',
+      created_at: '2026-12-14T11:30:00.000Z'
+    }
+  ];
+}
+
+function round2(n) {
+  return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function parseNum(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const parsed = parseFloat(String(val || '').replace(/,/g, '').trim());
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function normalizeOrderItems(items) {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter(it => it && (
+      String(it.partNo || it.sku || it.description || '').trim() !== '' ||
+      parseNum(it.qty) > 0 ||
+      parseNum(it.salesPrice !== undefined ? it.salesPrice : it.unitPrice) > 0 ||
+      parseNum(it.purchasePrice) > 0
+    ))
+    .map(it => {
+      const qty = Math.max(0, parseNum(it.qty));
+      const salesPrice = Math.max(0, parseNum(it.salesPrice !== undefined ? it.salesPrice : it.unitPrice));
+      const purchasePrice = Math.max(0, parseNum(it.purchasePrice));
+      const salesTotal = round2(qty * salesPrice);
+      const purchaseTotal = round2(qty * purchasePrice);
+      const margins = round2(salesTotal - purchaseTotal);
+      return {
+        partNo: String(it.partNo || it.sku || it.description || '').trim(),
+        colours: String(it.colours || '').trim(),
+        qty,
+        salesPrice,
+        salesTotal,
+        purchasePrice,
+        purchaseTotal,
+        margins,
+        supplierTerms: String(it.supplierTerms || '').trim()
+      };
+    });
+}
+
+function computeOrderTotals(items) {
+  const totalQty = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  const totalSalesUsd = round2(items.reduce((s, it) => s + (Number(it.salesTotal) || 0), 0));
+  const totalPurchaseUsd = round2(items.reduce((s, it) => s + (Number(it.purchaseTotal) || 0), 0));
+  const totalMarginsUsd = round2(items.reduce((s, it) => s + (Number(it.margins) || 0), 0));
+  const avgMarginPerUnit = totalQty > 0 ? round2(totalMarginsUsd / totalQty) : 0;
+
+  // Exact Excel formulas (Rows 31-37)
+  const grossSalesAed = round2(totalSalesUsd * 3.675);
+  const grossPurchaseAed = round2(totalPurchaseUsd * 3.674);
+  const grossMarginAed = round2(grossSalesAed - grossPurchaseAed);
+
+  const financeCharges = round2(grossMarginAed * 0.03);
+  const forexRevenue = round2(totalPurchaseUsd * 0.001);
+  const commissionUsd = round2(totalQty * 2);
+  const commissionAed = round2(commissionUsd * 3.675);
+  const reserveUsd = round2(totalQty * 5);
+  const reserveAed = round2(reserveUsd * 3.675);
+
+  const netTotal = round2(grossMarginAed - financeCharges - forexRevenue - commissionAed - reserveAed);
+  const grossProfitPct = grossSalesAed > 0 ? round2((grossMarginAed / grossSalesAed) * 100) : 0;
+
+  return {
+    totalQty,
+    totalSalesUsd,
+    totalPurchaseUsd,
+    totalMarginsUsd,
+    avgMarginPerUnit,
+    grossSalesAed,
+    grossPurchaseAed,
+    grossMarginAed,
+    financeCharges,
+    forexRevenue,
+    commissionUsd,
+    commissionAed,
+    reserveUsd,
+    reserveAed,
+    netTotal,
+    grossProfitPct,
+    totalAmount: grossSalesAed
+  };
+}
+
+function getSalesOrders() {
+  return load().salesOrders || [];
+}
+
+function getSalesOrder(id) {
+  if (!id) return null;
+  const clean = String(id).trim().toLowerCase();
+  return (load().salesOrders || []).find(
+    o => (o.id || '').toLowerCase() === clean || (o.soNumber || '').toLowerCase() === clean
+  ) || null;
+}
+
+function defaultErpSettings() {
+  return {
+    soNumberPrefix: 'SO-',
+    soYearFormat: 'YYYY', // 'YYYY' | 'YY' | 'NONE'
+    soSeparator: '-',     // '-' | '/' | ''
+    soSeqDigits: 4,       // 3..6
+    soNextSequence: 1
+  };
+}
+
+function getErpSettings() {
+  const d = load();
+  return { ...defaultErpSettings(), ...(d.erpSettings || {}) };
+}
+
+function updateErpSettings(updates) {
+  const d = load();
+  const current = getErpSettings();
+
+  const prefix = updates.soNumberPrefix !== undefined
+    ? String(updates.soNumberPrefix).trim().slice(0, 24)
+    : current.soNumberPrefix;
+  if (!prefix) {
+    return { ok: false, error: 'Sales Order prefix cannot be empty.' };
+  }
+
+  const allowedYears = ['YYYY', 'YY', 'NONE'];
+  const yearFmt = updates.soYearFormat !== undefined
+    ? String(updates.soYearFormat).toUpperCase()
+    : current.soYearFormat;
+  if (!allowedYears.includes(yearFmt)) {
+    return { ok: false, error: 'Invalid year format.' };
+  }
+
+  const allowedSeps = ['-', '/', ''];
+  const sep = updates.soSeparator !== undefined ? String(updates.soSeparator) : current.soSeparator;
+  if (!allowedSeps.includes(sep)) {
+    return { ok: false, error: 'Invalid separator.' };
+  }
+
+  const digits = updates.soSeqDigits !== undefined
+    ? Math.min(8, Math.max(2, parseInt(updates.soSeqDigits, 10) || 4))
+    : current.soSeqDigits;
+
+  const startSeq = updates.soNextSequence !== undefined
+    ? Math.max(1, parseInt(updates.soNextSequence, 10) || 1)
+    : current.soNextSequence;
+
+  d.erpSettings = {
+    soNumberPrefix: prefix,
+    soYearFormat: yearFmt,
+    soSeparator: sep,
+    soSeqDigits: digits,
+    soNextSequence: startSeq
+  };
+  save();
+  return { ok: true, settings: d.erpSettings };
+}
+
+function buildSoNumberBase(settings) {
+  const prefix = String(settings.soNumberPrefix || 'SO-');
+  const yearFmt = String(settings.soYearFormat || 'YYYY').toUpperCase();
+  const sep = settings.soSeparator !== undefined ? String(settings.soSeparator) : '-';
+  const fullYear = String(new Date().getFullYear());
+
+  if (yearFmt === 'NONE') {
+    if (sep && !prefix.endsWith(sep) && !prefix.endsWith('-') && !prefix.endsWith('/')) {
+      return prefix + sep;
+    }
+    return prefix;
+  }
+
+  const yearStr = yearFmt === 'YY' ? fullYear.slice(-2) : fullYear;
+  return prefix + yearStr + sep;
+}
+
+function generateNextSoNumber(existing, customSettings) {
+  const settings = customSettings || getErpSettings();
+  const base = buildSoNumberBase(settings);
+  const digits = Math.min(8, Math.max(2, parseInt(settings.soSeqDigits, 10) || 4));
+  const minStart = Math.max(1, parseInt(settings.soNextSequence, 10) || 1);
+
+  const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`^${escapedBase}(\\d+)$`, 'i');
+
+  let maxSeq = 0;
+  for (const o of (existing || [])) {
+    const match = String(o.soNumber || o.salesOrderNo || '').match(re);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (n > maxSeq) maxSeq = n;
+    }
+  }
+
+  let seq = Math.max(maxSeq + 1, minStart);
+  let candidate = base + String(seq).padStart(digits, '0');
+  while ((existing || []).some(o => (o.soNumber || o.salesOrderNo || o.id || '').toLowerCase() === candidate.toLowerCase())) {
+    seq += 1;
+    candidate = base + String(seq).padStart(digits, '0');
+  }
+  return candidate;
+}
+
+function createSalesOrder(payload, actor) {
+  const d = load();
+  if (!Array.isArray(d.salesOrders)) d.salesOrders = [];
+
+  const customerName = String(payload.customerName || '').trim();
+  if (!customerName) return { ok: false, error: 'Customer name is required.' };
+
+  const items = normalizeOrderItems(payload.items);
+  if (items.length === 0) return { ok: false, error: 'Add at least one item row with PartNo. or Qty.' };
+
+  const totals = computeOrderTotals(items);
+  const rawSoNo = String(payload.salesOrderNo || payload.soNumber || '').trim();
+  const soNumber = rawSoNo || generateNextSoNumber(d.salesOrders);
+
+  if (d.salesOrders.some(o => (o.soNumber || o.id || '').toLowerCase() === soNumber.toLowerCase())) {
+    return { ok: false, error: `Sales Order ${soNumber} already exists.` };
+  }
+
+  const actorName = actor ? (actor.fullName || actor.username) : '';
+
+  const order = {
+    id: soNumber,
+    soNumber,
+    salesOrderNo: soNumber,
+    orderDate: String(payload.orderDate || new Date().toISOString().slice(0, 10)).trim(),
+    salesPerson: String(payload.salesPerson || actorName || '').trim(),
+    customerName,
+    currentExposure: String(payload.currentExposure || '').trim(),
+    supplierLpoNo: String(payload.supplierLpoNo || payload.lpoNumber || '').trim(),
+    paymentTermsCustomer: String(payload.paymentTermsCustomer || '').trim(),
+    localExport: String(payload.localExport || 'Local').trim(),
+    tradeLicenseVat: String(payload.tradeLicenseVat || '').trim(),
+    verified: String(payload.verified || 'Yes').trim(),
+    pdcInHand: String(payload.pdcInHand || '').trim(),
+    idPpEid: String(payload.idPpEid || '').trim(),
+    status: String(payload.status || 'Pending').trim() || 'Pending',
+    items,
+    ...totals,
+    remarks: String(payload.remarks || payload.notes || '').trim(),
+    approvedBy: String(payload.approvedBy || 'Faisal').trim(),
+    creditOfficer: String(payload.creditOfficer || 'Chandana').trim(),
+    creditController: String(payload.creditController || 'Sumaya').trim(),
+    preparedBy: String(payload.preparedBy || actorName || '').trim(),
+    preparedBySignature: (actor && actor.signature) ? actor.signature : '',
+    createdBy: actor ? actor.username : '',
+    createdByName: actorName,
+    created_at: new Date().toISOString()
+  };
+
+  d.salesOrders.unshift(order);
+  save();
+  return { ok: true, order };
+}
+
+function updateSalesOrder(id, updates) {
+  const d = load();
+  if (!Array.isArray(d.salesOrders)) return { ok: false, error: 'Sales order not found.' };
+  const idx = d.salesOrders.findIndex(o => o.id === id || o.soNumber === id);
+  if (idx === -1) return { ok: false, error: 'Sales order not found.' };
+
+  const existing = d.salesOrders[idx];
+  const nextItems = updates.items ? normalizeOrderItems(updates.items) : (existing.items || []);
+  if (updates.items && nextItems.length === 0) {
+    return { ok: false, error: 'Sales order must have at least one item row.' };
+  }
+  const totals = computeOrderTotals(nextItems);
+
+  const allowedFields = [
+    'salesOrderNo', 'orderDate', 'salesPerson', 'customerName', 'currentExposure',
+    'supplierLpoNo', 'paymentTermsCustomer', 'localExport', 'tradeLicenseVat',
+    'verified', 'pdcInHand', 'idPpEid', 'status', 'remarks',
+    'approvedBy', 'creditOfficer', 'creditController', 'preparedBy'
+  ];
+  const merged = { ...existing };
+  for (const field of allowedFields) {
+    if (updates[field] !== undefined) {
+      merged[field] = String(updates[field]).trim();
+    }
+  }
+  if (updates.salesOrderNo) merged.soNumber = merged.salesOrderNo;
+  merged.items = nextItems;
+  Object.assign(merged, totals);
+  merged.updated_at = new Date().toISOString();
+
+  d.salesOrders[idx] = merged;
+  save();
+  return { ok: true, order: merged };
+}
+
+function deleteSalesOrder(id) {
+  const d = load();
+  if (!Array.isArray(d.salesOrders)) return false;
+  const len = d.salesOrders.length;
+  d.salesOrders = d.salesOrders.filter(o => o.id !== id && o.soNumber !== id);
+  if (d.salesOrders.length === len) return false;
+  save();
+  return true;
+}
+
 module.exports = {
   getProducts, getProduct, addProduct, updateProduct, deleteProduct,
   getCategories, getCategory, addCategory, updateCategory, deleteCategory,
@@ -317,4 +858,8 @@ module.exports = {
   getDownloads, addDownload, deleteDownload,
   getEnrollments, getEnrollment, addEnrollment, updateEnrollment, deleteEnrollment,
   getCertificates, getCertificate, addCertificate, updateCertificate, deleteCertificate,
+  findErpUserByUsername, sanitizeErpUser, authenticateErpUser, updateErpUserPassword,
+  getErpUsers, createErpUser, updateErpUser, deleteErpUser, updateErpUserSignature,
+  getErpSettings, updateErpSettings, generateNextSoNumber,
+  getSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, deleteSalesOrder,
 };

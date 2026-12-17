@@ -174,3 +174,166 @@ export async function updateCertificate(id, data) {
 export async function deleteCertificate(id) {
   return api(`${BASE}/certificates/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
+
+// ERP Auth APIs
+export async function erpLogin(username, password) {
+  return api(`${BASE}/erp/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function erpVerifySession(token) {
+  return api(`${BASE}/erp/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function erpLogout(token) {
+  return api(`${BASE}/erp/logout`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+}
+
+export async function erpChangePassword(token, currentPassword, newPassword) {
+  return api(`${BASE}/erp/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function fetchErpUsers(token) {
+  return api(`${BASE}/erp/users`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function createErpUser(token, userData) {
+  return api(`${BASE}/erp/users`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(userData),
+  });
+}
+
+export async function updateErpUser(token, id, updates) {
+  return api(`${BASE}/erp/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function deleteErpUser(token, id) {
+  return api(`${BASE}/erp/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+// ERP Sales Order APIs (all ERP users except Super Admin)
+export async function fetchErpSalesOrders(token, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  return api(`${BASE}/erp/sales-orders${qs ? '?' + qs : ''}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function fetchErpSalesPersons(token) {
+  return api(`${BASE}/erp/sales-orders/salespersons`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function createErpSalesOrder(token, orderData) {
+  return api(`${BASE}/erp/sales-orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(orderData),
+  });
+}
+
+export async function updateErpSalesOrder(token, id, updates) {
+  return api(`${BASE}/erp/sales-orders/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function deleteErpSalesOrder(token, id) {
+  return api(`${BASE}/erp/sales-orders/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function downloadErpSalesOrderExcel(token, id, filenameHint = 'SalesOrder') {
+  const res = await fetch(`${BASE}/erp/sales-orders/${encodeURIComponent(id)}/excel`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    let errMsg = 'Failed to download Excel file';
+    try {
+      const data = await res.json();
+      if (data && data.error) errMsg = data.error;
+    } catch {}
+    throw new Error(errMsg);
+  }
+  const blob = await res.blob();
+  const safeName = String(filenameHint || 'SalesOrder').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function saveErpSignature(token, signature) {
+  return api(`${BASE}/erp/signature`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ signature }),
+  });
+}
+
+export async function fetchErpSettings(token) {
+  return api(`${BASE}/erp/settings`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function updateErpSettings(token, settings) {
+  return api(`${BASE}/erp/settings`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(settings),
+  });
+}
