@@ -181,6 +181,7 @@ app.get('/api/health', (req, res) => {
 
   res.json({
     status: 'ok',
+    nodeVersion: process.version,
     cwd: process.cwd(),
     dirname: __dirname,
     activeBuildDir: buildDir,

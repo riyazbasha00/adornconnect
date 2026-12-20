@@ -288,12 +288,59 @@ function isLightColorArgs(rgb) {
   return lum > 0.78;
 }
 
+function ensurePdfRuntimePolyfills() {
+  if (typeof Promise.withResolvers !== 'function') {
+    Promise.withResolvers = function withResolvers() {
+      let resolve;
+      let reject;
+      const promise = new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      return { promise, resolve, reject };
+    };
+  }
+
+  if (typeof process !== 'undefined' && typeof process.getBuiltinModule !== 'function') {
+    process.getBuiltinModule = function getBuiltinModule(id) {
+      try {
+        return require(id.startsWith('node:') ? id : `node:${id}`);
+      } catch {
+        return require(id);
+      }
+    };
+  }
+
+  if (typeof URL !== 'undefined' && typeof URL.parse !== 'function') {
+    URL.parse = function parseUrl(input, base) {
+      try {
+        return new URL(input, base);
+      } catch {
+        return null;
+      }
+    };
+  }
+
+  if (typeof Array.prototype.toSpliced !== 'function') {
+    Object.defineProperty(Array.prototype, 'toSpliced', {
+      configurable: true,
+      writable: true,
+      value: function toSpliced(start, deleteCount, ...items) {
+        const copy = this.slice();
+        copy.splice(start, deleteCount, ...items);
+        return copy;
+      },
+    });
+  }
+}
+
 /**
  * Parses a `.pdf` buffer into structured webpage HTML sections + extracted PNG pictures
  * saved into `uploadsDir`, reproducing multi-column cards, headings, and imagery cleanly
  * as native webpage content (without embedding a PDF iframe).
  */
 async function parsePdfToHtml(pdfBuffer, uploadsDir) {
+  ensurePdfRuntimePolyfills();
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const data = new Uint8Array(pdfBuffer);
   const doc = await pdfjs.getDocument({ data, verbosity: 0 }).promise;
