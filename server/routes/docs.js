@@ -11,7 +11,7 @@ const storage = multer.diskStorage({
   destination: docsDir,
   filename(req, file, cb) {
     const ext = path.extname(file.originalname).toLowerCase();
-    const base = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9-_ ]/g, '').trim();
+    const base = path.basename(file.originalname, ext).replace(/[^a-zA-Z0-9-_]+/g, '-').replace(/^-|-$/g, '') || 'document';
     cb(null, Date.now() + '-' + base + ext);
   }
 });

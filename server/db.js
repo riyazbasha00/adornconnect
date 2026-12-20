@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { sanitizeArticleHtml } = require('./utils/sanitizeHtml');
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
@@ -118,6 +119,10 @@ function load() {
     }
     if (!Array.isArray(data.salesOrders)) {
       data.salesOrders = defaultSalesOrders();
+      save();
+    }
+    if (!Array.isArray(data.insights)) {
+      data.insights = [];
       save();
     }
     if (!Array.isArray(data.erpUsers) || data.erpUsers.length === 0) {
@@ -874,6 +879,160 @@ function deleteSalesOrder(id) {
   return true;
 }
 
+function parseEditionNumber(editionStr, fallback = 0) {
+  const match = String(editionStr || '').match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : fallback;
+}
+
+function formatEditionLabel(num) {
+  const n = Math.max(1, parseInt(num, 10) || 1);
+  return `Edition ${String(n).padStart(3, '0')}`;
+}
+
+function getNextInsightEdition(list) {
+  const items = Array.isArray(list) ? list : (load().insights || []);
+  let maxNum = 0;
+  for (const item of items) {
+    const n = Number(item.editionNumber) || parseEditionNumber(item.edition, 0);
+    if (n > maxNum) maxNum = n;
+  }
+  const nextNum = maxNum + 1;
+  return {
+    editionNumber: nextNum,
+    edition: formatEditionLabel(nextNum)
+  };
+}
+
+function getInsights({ includeDrafts = false } = {}) {
+  const list = [...(load().insights || [])];
+  const filtered = includeDrafts
+    ? list
+    : list.filter(a => (a.status || 'Published').toLowerCase() === 'published');
+  return filtered.sort((a, b) => {
+    const na = Number(a.editionNumber) || parseEditionNumber(a.edition, 0);
+    const nb = Number(b.editionNumber) || parseEditionNumber(b.edition, 0);
+    if (na !== nb) return na - nb;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+}
+
+function getInsight(idOrSlug) {
+  if (!idOrSlug) return null;
+  const key = String(idOrSlug).trim().toLowerCase();
+  const list = load().insights || [];
+  return list.find(a =>
+    String(a.id || '').toLowerCase() === key ||
+    String(a.slug || '').toLowerCase() === key ||
+    String(a.edition || '').toLowerCase().replace(/\s+/g, '-') === key
+  ) || null;
+}
+
+function addInsight(payload = {}) {
+  const d = load();
+  if (!Array.isArray(d.insights)) d.insights = [];
+
+  const title = String(payload.title || '').trim();
+  if (!title) return { ok: false, error: 'Article title is required.' };
+
+  const displayMode = String(payload.displayMode || 'editor').trim() === 'pdf' ? 'pdf' : 'editor';
+  const attachmentUrl = String(payload.attachmentUrl || '').trim();
+  const rawContent = String(payload.content || '').trim();
+  const content = /<[a-z][\s\S]*>/i.test(rawContent) ? sanitizeArticleHtml(rawContent) : rawContent;
+  if (displayMode === 'pdf' && !attachmentUrl) {
+    return { ok: false, error: 'Please attach a PDF file when using PDF Document mode.' };
+  }
+  if (displayMode !== 'pdf' && !content) return { ok: false, error: 'Article content is required.' };
+
+  const auto = getNextInsightEdition(d.insights);
+  const rawEdition = String(payload.edition || '').trim();
+  const parsedNum = Number(payload.editionNumber) || parseEditionNumber(rawEdition, auto.editionNumber);
+  const edition = rawEdition || formatEditionLabel(parsedNum);
+  const slug = edition.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  const article = {
+    id: 'INS-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    editionNumber: parsedNum,
+    edition,
+    slug,
+    title,
+    subtitle: String(payload.subtitle || '').trim(),
+    category: String(payload.category || 'Technical Insights').trim() || 'Technical Insights',
+    author: String(payload.author || 'ADORN Engineering Team').trim() || 'ADORN Engineering Team',
+    publishedDate: String(payload.publishedDate || new Date().toISOString().slice(0, 10)).trim(),
+    coverImage: String(payload.coverImage || '').trim(),
+    attachmentUrl,
+    attachmentName: String(payload.attachmentName || '').trim(),
+    displayMode,
+    content,
+    status: String(payload.status || 'Published').trim() === 'Draft' ? 'Draft' : 'Published',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString()
+  };
+
+  d.insights.push(article);
+  save();
+  return { ok: true, article };
+}
+
+function updateInsight(id, updates = {}) {
+  const d = load();
+  if (!Array.isArray(d.insights)) return { ok: false, error: 'Article not found.' };
+  const idx = d.insights.findIndex(a => a.id === id);
+  if (idx === -1) return { ok: false, error: 'Article not found.' };
+
+  const existing = d.insights[idx];
+  const nextDisplayMode = updates.displayMode !== undefined
+    ? (String(updates.displayMode).trim() === 'pdf' ? 'pdf' : 'editor')
+    : (existing.displayMode || 'editor');
+  const nextAttachmentUrl = updates.attachmentUrl !== undefined ? String(updates.attachmentUrl).trim() : existing.attachmentUrl;
+  const nextTitle = updates.title !== undefined ? String(updates.title).trim() : existing.title;
+  const rawNextContent = updates.content !== undefined ? String(updates.content).trim() : existing.content;
+  const nextContent = /<[a-z][\s\S]*>/i.test(rawNextContent) ? sanitizeArticleHtml(rawNextContent) : rawNextContent;
+  if (!nextTitle) return { ok: false, error: 'Article title is required.' };
+  if (nextDisplayMode === 'pdf' && !nextAttachmentUrl) {
+    return { ok: false, error: 'Please attach a PDF file when using PDF Document mode.' };
+  }
+  if (nextDisplayMode !== 'pdf' && !nextContent) return { ok: false, error: 'Article content is required.' };
+
+  const nextEdition = updates.edition !== undefined ? String(updates.edition).trim() : existing.edition;
+  const nextNum = updates.editionNumber !== undefined
+    ? (Number(updates.editionNumber) || parseEditionNumber(nextEdition, existing.editionNumber))
+    : parseEditionNumber(nextEdition, existing.editionNumber);
+
+  const merged = {
+    ...existing,
+    editionNumber: nextNum,
+    edition: nextEdition || existing.edition,
+    slug: (nextEdition || existing.edition).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+    title: nextTitle,
+    subtitle: updates.subtitle !== undefined ? String(updates.subtitle).trim() : existing.subtitle,
+    category: updates.category !== undefined ? (String(updates.category).trim() || 'Technical Insights') : existing.category,
+    author: updates.author !== undefined ? (String(updates.author).trim() || 'ADORN Engineering Team') : existing.author,
+    publishedDate: updates.publishedDate !== undefined ? String(updates.publishedDate).trim() : existing.publishedDate,
+    coverImage: updates.coverImage !== undefined ? String(updates.coverImage).trim() : existing.coverImage,
+    attachmentUrl: nextAttachmentUrl,
+    attachmentName: updates.attachmentName !== undefined ? String(updates.attachmentName).trim() : existing.attachmentName,
+    displayMode: nextDisplayMode,
+    content: nextContent,
+    status: updates.status !== undefined ? (String(updates.status).trim() === 'Draft' ? 'Draft' : 'Published') : existing.status,
+    updated_at: new Date().toISOString()
+  };
+
+  d.insights[idx] = merged;
+  save();
+  return { ok: true, article: merged };
+}
+
+function deleteInsight(id) {
+  const d = load();
+  if (!Array.isArray(d.insights)) return false;
+  const len = d.insights.length;
+  d.insights = d.insights.filter(a => a.id !== id);
+  if (d.insights.length === len) return false;
+  save();
+  return true;
+}
+
 module.exports = {
   getProducts, getProduct, addProduct, updateProduct, deleteProduct,
   getCategories, getCategory, addCategory, updateCategory, deleteCategory,
@@ -885,4 +1044,5 @@ module.exports = {
   getErpUsers, createErpUser, updateErpUser, deleteErpUser, updateErpUserSignature,
   getErpSettings, updateErpSettings, generateNextSoNumber,
   getSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, deleteSalesOrder,
+  getInsights, getInsight, addInsight, updateInsight, deleteInsight, getNextInsightEdition,
 };

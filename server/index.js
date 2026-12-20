@@ -16,6 +16,7 @@ const enrollmentsRouter = require('./routes/enrollments');
 const certificatesRouter = require('./routes/certificates');
 const erpAuthRouter = require('./routes/erpAuth');
 const erpSalesOrdersRouter = require('./routes/erpSalesOrders');
+const insightsRouter = require('./routes/insights');
 const { getBanner, updateBanner, getProducts, getCategories } = require('./db');
 
 const app = express();
@@ -85,7 +86,16 @@ const uploadCandidates = [
 uploadCandidates.forEach(dir => {
   try {
     if (fs.existsSync(dir)) {
-      app.use('/uploads', express.static(dir, { maxAge: '30d', etag: true }));
+      app.use('/uploads', express.static(dir, {
+        maxAge: '30d',
+        etag: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.toLowerCase().endsWith('.pdf')) {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', 'inline');
+          }
+        }
+      }));
     }
   } catch (e) {}
 });
@@ -99,6 +109,7 @@ app.use('/api/enrollments', enrollmentsRouter);
 app.use('/api/certificates', certificatesRouter);
 app.use('/api/erp/sales-orders', erpSalesOrdersRouter);
 app.use('/api/erp', erpAuthRouter);
+app.use('/api/insights', insightsRouter);
 
 app.get('/api/banner', (req, res) => {
   res.json(getBanner());

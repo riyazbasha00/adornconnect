@@ -3,7 +3,12 @@ const BASE = '/api';
 export function imgUrl(path) {
   if (!path) return '';
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  return '/' + path.replace(/^\//, '');
+  const normalized = '/' + path.replace(/^\//, '');
+  try {
+    return encodeURI(decodeURI(normalized));
+  } catch {
+    return encodeURI(normalized);
+  }
 }
 
 export async function fetchProducts(params = {}) {
@@ -336,4 +341,39 @@ export async function updateErpSettings(token, settings) {
     },
     body: JSON.stringify(settings),
   });
+}
+
+// Insights Articles APIs
+export async function fetchInsights(all = false) {
+  return api(`${BASE}/insights${all ? '?all=true' : ''}`);
+}
+
+export async function fetchNextInsightEdition() {
+  return api(`${BASE}/insights/next-edition`);
+}
+
+export async function createInsight(data) {
+  return api(`${BASE}/insights`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateInsight(id, data) {
+  return api(`${BASE}/insights/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteInsight(id) {
+  return api(`${BASE}/insights/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function importInsightFile(file) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return api(`${BASE}/insights/import-file`, { method: 'POST', body: formData });
 }

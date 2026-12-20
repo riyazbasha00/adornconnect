@@ -430,4 +430,4 @@ function generateSalesOrderExcelBuffer(order) {
   return buildZipBuffer(entries);
 }
 
-module.exports = { generateSalesOrderExcelBuffer };
+module.exports = { generateSalesOrderExcelBuffer, readZipEntries };

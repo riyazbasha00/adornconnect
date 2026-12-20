@@ -5,8 +5,10 @@ import {
   fetchBanner, updateBanner as apiUpdateBanner,
   fetchDownloads, addDownload, deleteDownload, uploadDocument,
   fetchEnrollments, updateEnrollment as apiUpdateEnrollment, deleteEnrollment as apiDeleteEnrollment,
-  fetchCertificates, createCertificate, updateCertificate as apiUpdateCertificate, deleteCertificate as apiDeleteCertificate
+  fetchCertificates, createCertificate, updateCertificate as apiUpdateCertificate, deleteCertificate as apiDeleteCertificate,
+  fetchInsights
 } from '../api';
+import AdminInsightsTab from '../components/AdminInsightsTab';
 import { QRCodeView } from '../utils/qr';
 import './Admin.css';
 
@@ -92,6 +94,8 @@ export default function Admin() {
   const [selectedPrintCert, setSelectedPrintCert] = useState(null);
   const [copiedCertNum, setCopiedCertNum] = useState('');
 
+  const [insights, setInsights] = useState([]);
+
   const showToast = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
     setTimeout(() => setToast(null), 3000);
@@ -104,13 +108,14 @@ export default function Admin() {
 
   const loadData = useCallback(async () => {
     try {
-      const [prods, cats, banner, dl, enrs, certs] = await Promise.all([
+      const [prods, cats, banner, dl, enrs, certs, insList] = await Promise.all([
         fetchProducts(),
         fetchCategories(true),
         fetchBanner(),
         fetchDownloads(),
         fetchEnrollments(),
-        fetchCertificates()
+        fetchCertificates(),
+        fetchInsights(true)
       ]);
       setProducts(prods);
       setCategories(cats);
@@ -118,11 +123,13 @@ export default function Admin() {
       setDownloads(dl || []);
       setEnrollments(enrs || []);
       setCertificates(certs || []);
+      setInsights(insList || []);
     } catch {
       setProducts([]);
       setCategories([]);
       setEnrollments([]);
       setCertificates([]);
+      setInsights([]);
     }
   }, []);
 
@@ -668,6 +675,10 @@ export default function Admin() {
           <i className="fas fa-certificate"></i> Certificates
           {certCount > 0 && <span className="side-badge" style={{ background: '#ff9a3d' }}>{certCount}</span>}
         </a>
+        <a href="#!" className={tab === 'insights' ? 'active' : ''} onClick={() => setTab('insights')}>
+          <i className="fas fa-newspaper"></i> Insights Articles
+          {insights.length > 0 && <span className="side-badge" style={{ background: '#00a896' }}>{insights.length}</span>}
+        </a>
         <a href="#!" className="logout-link" onClick={() => { localStorage.removeItem('adorn_admin'); window.location.href = '/'; }}><i className="fas fa-sign-out-alt"></i> Logout</a>
       </aside>
 
@@ -690,6 +701,11 @@ export default function Admin() {
                 <i className="fas fa-certificate" style={{ color: '#ff9a3d' }}></i>
                 <strong style={{ color: '#ff9a3d' }}>{certCount}</strong>
                 <span>Certificates</span>
+              </div>
+              <div className="dash-card dash-clickable" onClick={() => setTab('insights')} style={{ cursor: 'pointer' }}>
+                <i className="fas fa-newspaper" style={{ color: '#00a896' }}></i>
+                <strong style={{ color: '#00a896' }}>{insights.length}</strong>
+                <span>Insights Articles</span>
               </div>
             </div>
 
@@ -1397,6 +1413,14 @@ export default function Admin() {
               </table>
             </div>
           </div>
+        )}
+
+        {tab === 'insights' && (
+          <AdminInsightsTab
+            insights={insights}
+            loadData={loadData}
+            showToast={showToast}
+          />
         )}
       </main>
 
