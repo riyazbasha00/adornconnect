@@ -377,3 +377,22 @@ export async function importInsightFile(file) {
   formData.append('file', file);
   return api(`${BASE}/insights/import-file`, { method: 'POST', body: formData });
 }
+
+export async function fetchInsightComments(idOrSlug, admin = false) {
+  return api(`${BASE}/insights/${encodeURIComponent(idOrSlug)}/comments${admin ? '?admin=1' : ''}`);
+}
+
+export async function submitInsightComment(idOrSlug, data) {
+  return api(`${BASE}/insights/${encodeURIComponent(idOrSlug)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteInsightComment(idOrSlug, commentId) {
+  return api(
+    `${BASE}/insights/${encodeURIComponent(idOrSlug)}/comments/${encodeURIComponent(commentId)}`,
+    { method: 'DELETE' }
+  );
+}

@@ -9,7 +9,10 @@ const {
   addInsight,
   updateInsight,
   deleteInsight,
-  getNextInsightEdition
+  getNextInsightEdition,
+  getInsightComments,
+  addInsightComment,
+  deleteInsightComment,
 } = require('../db');
 const { parseDocxToHtml } = require('../utils/parseDocxToHtml');
 const { parsePdfToHtml } = require('../utils/parsePdfToHtml');
@@ -142,6 +145,38 @@ router.put('/:id', (req, res) => {
 router.delete('/:id', (req, res) => {
   const ok = deleteInsight(req.params.id);
   if (!ok) return res.status(404).json({ error: 'Article not found' });
+  res.json({ success: true });
+});
+
+// GET /api/insights/:id/comments
+router.get('/:id/comments', (req, res) => {
+  const includeEmail = req.query.admin === '1' || req.query.admin === 'true';
+  const comments = getInsightComments(req.params.id, { includeEmail });
+  if (comments === null) return res.status(404).json({ error: 'Article not found' });
+  res.json({ ok: true, comments });
+});
+
+// POST /api/insights/:id/comments
+router.post('/:id/comments', (req, res) => {
+  const body = req.body || {};
+  if (String(body.website || '').trim()) {
+    return res.status(400).json({ error: 'Unable to submit feedback.' });
+  }
+  const result = addInsightComment(req.params.id, body);
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ error: result.error });
+  }
+  res.status(201).json({
+    ok: true,
+    comment: result.comment,
+    commentCount: result.commentCount,
+  });
+});
+
+// DELETE /api/insights/:id/comments/:commentId
+router.delete('/:id/comments/:commentId', (req, res) => {
+  const ok = deleteInsightComment(req.params.id, req.params.commentId);
+  if (!ok) return res.status(404).json({ error: 'Comment not found' });
   res.json({ success: true });
 });
 

@@ -7,6 +7,8 @@ import {
   uploadImage,
   uploadDocument,
   importInsightFile,
+  fetchInsightComments,
+  deleteInsightComment,
   imgUrl,
 } from '../api';
 import RichTextEditor from './RichTextEditor';
@@ -49,6 +51,37 @@ export default function AdminInsightsTab({ insights = [], loadData, showToast })
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
   const [editorSessionKey, setEditorSessionKey] = useState(0);
+  const [feedbackArticle, setFeedbackArticle] = useState(null);
+  const [feedbackList, setFeedbackList] = useState([]);
+  const [loadingFeedback, setLoadingFeedback] = useState(false);
+
+  const openFeedbackModal = async (article) => {
+    setFeedbackArticle(article);
+    setFeedbackList(Array.isArray(article.comments) ? article.comments : []);
+    setLoadingFeedback(true);
+    try {
+      const res = await fetchInsightComments(article.id, true);
+      if (res && Array.isArray(res.comments)) {
+        setFeedbackList(res.comments);
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to load feedback', 'error');
+    } finally {
+      setLoadingFeedback(false);
+    }
+  };
+
+  const handleDeleteFeedback = async (commentId) => {
+    if (!feedbackArticle || !window.confirm('Delete this reader feedback?')) return;
+    try {
+      await deleteInsightComment(feedbackArticle.id, commentId);
+      setFeedbackList((prev) => prev.filter((c) => c.id !== commentId));
+      showToast('Feedback deleted');
+      await loadData();
+    } catch (err) {
+      showToast(err.message || 'Failed to delete feedback', 'error');
+    }
+  };
 
   const filtered = insights.filter((a) => {
     const matchStatus = filterStatus === 'all' || (a.status || 'Published').toLowerCase() === filterStatus;
@@ -284,6 +317,7 @@ export default function AdminInsightsTab({ insights = [], loadData, showToast })
               <th>Article Title</th>
               <th>Category</th>
               <th>Date</th>
+              <th>Feedback</th>
               <th>Status</th>
               <th className="actions-col">Actions</th>
             </tr>
@@ -309,6 +343,23 @@ export default function AdminInsightsTab({ insights = [], loadData, showToast })
                   <span style={{ fontSize: '.78rem', color: 'var(--gray-600)', whiteSpace: 'nowrap' }}>
                     {a.publishedDate || (a.created_at ? a.created_at.slice(0, 10) : '—')}
                   </span>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn-sm"
+                    onClick={() => openFeedbackModal(a)}
+                    title="View reader comments & email IDs"
+                    style={{
+                      background: (a.commentCount || 0) > 0 ? '#ede9fe' : '#f1f5f9',
+                      color: (a.commentCount || 0) > 0 ? '#5b21b6' : '#64748b',
+                      border: 'none',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                    }}
+                  >
+                    <i className="fas fa-comments"></i> {a.commentCount || (Array.isArray(a.comments) ? a.comments.length : 0)}
+                  </button>
                 </td>
                 <td>
                   <button
@@ -348,7 +399,7 @@ export default function AdminInsightsTab({ insights = [], loadData, showToast })
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan="6" style={{ textAlign: 'center', padding: 36, color: 'var(--gray-400)' }}>
+                <td colSpan="7" style={{ textAlign: 'center', padding: 36, color: 'var(--gray-400)' }}>
                   <i className="fas fa-newspaper" style={{ fontSize: '2rem', marginBottom: 8, display: 'block', color: 'var(--gray-300)' }}></i>
                   No insights articles found.{' '}
                   <button
@@ -550,6 +601,84 @@ export default function AdminInsightsTab({ insights = [], loadData, showToast })
               </button>
               <button className="btn btn-primary" onClick={saveArticle} disabled={saving}>
                 <i className="fas fa-check"></i> {saving ? 'Saving...' : editingId ? 'Update Article' : 'Publish Edition'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {feedbackArticle && (
+        <div className="modal-overlay" onClick={() => setFeedbackArticle(null)}>
+          <div className="modal" style={{ maxWidth: 680 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <div>
+                <span style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--purple)', textTransform: 'uppercase' }}>
+                  {feedbackArticle.edition} Reader Feedback
+                </span>
+                <h3 style={{ margin: '2px 0 0', fontSize: '1.1rem', color: '#0f172a' }}>
+                  {feedbackArticle.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="btn-sm"
+                onClick={() => setFeedbackArticle(null)}
+                aria-label="Close feedback modal"
+              >
+                <i className="fas fa-times"></i>
+              </button>
+            </div>
+
+            {loadingFeedback ? (
+              <p style={{ color: 'var(--gray-500)', padding: '20px 0' }}>Loading reader feedback...</p>
+            ) : feedbackList.length === 0 ? (
+              <p style={{ color: 'var(--gray-500)', padding: '24px', textAlign: 'center', background: '#f8fafc', borderRadius: 10 }}>
+                No feedback or comments submitted for {feedbackArticle.edition} yet.
+              </p>
+            ) : (
+              <div style={{ display: 'grid', gap: 10, maxHeight: '58vh', overflowY: 'auto', paddingRight: 4 }}>
+                {feedbackList.map((c) => (
+                  <div
+                    key={c.id}
+                    style={{
+                      padding: '12px 14px',
+                      border: '1px solid var(--gray-200)',
+                      borderRadius: 10,
+                      background: '#f8fafc',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 6 }}>
+                      <div>
+                        <strong style={{ fontSize: '.88rem', color: '#0f172a' }}>{c.name || 'Reader'}</strong>
+                        <div style={{ fontSize: '.8rem', color: 'var(--purple)', fontWeight: 600 }}>
+                          {c.email || c.maskedEmail || '—'}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: '.75rem', color: 'var(--gray-500)' }}>
+                          {c.created_at ? c.created_at.slice(0, 10) : ''}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-sm delete"
+                          title="Delete comment"
+                          onClick={() => handleDeleteFeedback(c.id)}
+                        >
+                          <i className="fas fa-trash"></i>
+                        </button>
+                      </div>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '.86rem', color: '#334155', whiteSpace: 'pre-wrap' }}>
+                      {c.comment}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="modal-actions" style={{ marginTop: 16 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setFeedbackArticle(null)}>
+                Close
               </button>
             </div>
           </div>

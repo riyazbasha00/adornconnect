@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import './Header.css';
 
 const LOGO = 'https://adorn.ae/wp-content/uploads/2026/04/Adorn_Logo_Print_RGB-01.jpg';
@@ -9,7 +9,6 @@ const NAV_ITEMS = [
   { label: 'Portfolio', to: '/portfolio' },
   { label: 'AMC Services', to: '/amc-services' },
   { label: 'Adorn Academy', to: '/academy' },
-  { label: 'ADORN Insights', to: '/insights' },
   { label: 'Resources', to: '/resources' },
   { label: 'Partner Network', to: '/partner-network' },
   { label: 'Products', to: '/products' },
@@ -24,6 +23,8 @@ export default function Header() {
   const [showMobileSearch, setShowMobileSearch] = useState(false);
   const [mobileQuery, setMobileQuery] = useState('');
   const navigate = useNavigate();
+  const location = useLocation();
+  const isInsightsPage = location.pathname === '/insights' || location.pathname.startsWith('/insights/');
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -61,6 +62,48 @@ export default function Header() {
             />
             <button type="submit"><i className="fas fa-search"></i></button>
           </form>
+          <Link
+            to="/insights"
+            className={`header-insights-cta${isInsightsPage ? ' is-active' : ''}`}
+            aria-current={isInsightsPage ? 'page' : undefined}
+          >
+            <svg
+              className="insights-sparkles"
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M17 6L12 1M11 12H4M15 17L10 21"
+                stroke="#fb7185"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="insights-icon-wrap" aria-hidden="true">
+              <svg width="24" height="22" viewBox="0 0 26 22" fill="none">
+                <path
+                  d="M13 5.2C10.8 3.6 7.5 3.1 4 3.5C3.1 3.6 2.5 4.3 2.5 5.2V16.8C2.5 17.6 3.2 18.2 4 18.1C7.3 17.7 10.6 18.1 13 19.6M13 5.2C15.2 3.6 18.5 3.1 22 3.5C22.9 3.6 23.5 4.3 23.5 5.2V16.8C23.5 17.6 22.8 18.2 22 18.1C18.7 17.7 15.4 18.1 13 19.6M13 5.2V19.6"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M5.8 7.5C7.6 7.3 9.4 7.6 10.6 8.3M5.8 11.2C7.6 11 9.4 11.3 10.6 12M20.2 7.5C18.4 7.3 16.6 7.6 15.4 8.3M20.2 11.2C18.4 11 16.6 11.3 15.4 12"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </span>
+            <span className="insights-cta-text">
+              <span className="insights-cta-brand">ADORN</span>{' '}
+              <span className="insights-cta-sub">Insights</span>
+            </span>
+          </Link>
           <div className="header-actions">
             <button className="mobile-search-btn" onClick={() => setShowMobileSearch(true)}>
               <i className="fas fa-search"></i>

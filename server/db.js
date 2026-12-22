@@ -889,6 +889,33 @@ function formatEditionLabel(num) {
   return `Edition ${String(n).padStart(3, '0')}`;
 }
 
+function maskEmail(email) {
+  const str = String(email || '').trim();
+  const atIdx = str.indexOf('@');
+  if (atIdx <= 0) return '';
+  const local = str.slice(0, atIdx);
+  const domain = str.slice(atIdx);
+  if (local.length <= 2) return local[0] + '***' + domain;
+  return local[0] + '***' + local[local.length - 1] + domain;
+}
+
+function formatPublicComment(c) {
+  return {
+    id: c.id,
+    name: c.name || 'Reader',
+    maskedEmail: c.maskedEmail || maskEmail(c.email),
+    comment: c.comment,
+    created_at: c.created_at,
+  };
+}
+
+function formatAdminComment(c) {
+  return {
+    ...formatPublicComment(c),
+    email: c.email || '',
+  };
+}
+
 function getNextInsightEdition(list) {
   const items = Array.isArray(list) ? list : (load().insights || []);
   let maxNum = 0;
@@ -908,23 +935,54 @@ function getInsights({ includeDrafts = false } = {}) {
   const filtered = includeDrafts
     ? list
     : list.filter(a => (a.status || 'Published').toLowerCase() === 'published');
-  return filtered.sort((a, b) => {
+  const sorted = filtered.sort((a, b) => {
     const na = Number(a.editionNumber) || parseEditionNumber(a.edition, 0);
     const nb = Number(b.editionNumber) || parseEditionNumber(b.edition, 0);
     if (na !== nb) return na - nb;
     return String(a.created_at || '').localeCompare(String(b.created_at || ''));
   });
+  return sorted.map((a) => {
+    const rawComments = Array.isArray(a.comments) ? a.comments : [];
+    const sortedComments = [...rawComments].sort((x, y) =>
+      String(y.created_at || '').localeCompare(String(x.created_at || ''))
+    );
+    return {
+      ...a,
+      commentCount: rawComments.length,
+      comments: includeDrafts
+        ? sortedComments.map(formatAdminComment)
+        : sortedComments.map(formatPublicComment),
+    };
+  });
 }
 
-function getInsight(idOrSlug) {
-  if (!idOrSlug) return null;
+function findInsightIndex(list, idOrSlug) {
+  if (!idOrSlug || !Array.isArray(list)) return -1;
   const key = String(idOrSlug).trim().toLowerCase();
-  const list = load().insights || [];
-  return list.find(a =>
+  return list.findIndex(a =>
     String(a.id || '').toLowerCase() === key ||
     String(a.slug || '').toLowerCase() === key ||
     String(a.edition || '').toLowerCase().replace(/\s+/g, '-') === key
-  ) || null;
+  );
+}
+
+function getInsight(idOrSlug, { includeEmails = false } = {}) {
+  if (!idOrSlug) return null;
+  const list = load().insights || [];
+  const idx = findInsightIndex(list, idOrSlug);
+  if (idx === -1) return null;
+  const a = list[idx];
+  const rawComments = Array.isArray(a.comments) ? a.comments : [];
+  const sortedComments = [...rawComments].sort((x, y) =>
+    String(y.created_at || '').localeCompare(String(x.created_at || ''))
+  );
+  return {
+    ...a,
+    commentCount: rawComments.length,
+    comments: includeEmails
+      ? sortedComments.map(formatAdminComment)
+      : sortedComments.map(formatPublicComment),
+  };
 }
 
 function addInsight(payload = {}) {
@@ -1033,6 +1091,69 @@ function deleteInsight(id) {
   return true;
 }
 
+function getInsightComments(idOrSlug, { includeEmail = false } = {}) {
+  const d = load();
+  const idx = findInsightIndex(d.insights, idOrSlug);
+  if (idx === -1) return null;
+  const raw = Array.isArray(d.insights[idx].comments) ? d.insights[idx].comments : [];
+  const sorted = [...raw].sort((a, b) =>
+    String(b.created_at || '').localeCompare(String(a.created_at || ''))
+  );
+  return sorted.map(includeEmail ? formatAdminComment : formatPublicComment);
+}
+
+function addInsightComment(idOrSlug, payload = {}) {
+  const d = load();
+  const idx = findInsightIndex(d.insights, idOrSlug);
+  if (idx === -1) return { ok: false, status: 404, error: 'Edition not found.' };
+
+  const email = String(payload.email || '').trim().slice(0, 160);
+  if (!email) return { ok: false, status: 400, error: 'Email address is required.' };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, status: 400, error: 'Please enter a valid email address.' };
+  }
+
+  const comment = String(payload.comment || '').trim();
+  if (comment.length < 3) {
+    return { ok: false, status: 400, error: 'Please enter at least 3 characters of feedback.' };
+  }
+  if (comment.length > 2000) {
+    return { ok: false, status: 400, error: 'Feedback must be 2000 characters or fewer.' };
+  }
+
+  const name = String(payload.name || '').trim().slice(0, 80) || 'Reader';
+  if (!Array.isArray(d.insights[idx].comments)) d.insights[idx].comments = [];
+
+  const entry = {
+    id: 'CMT-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    name,
+    email,
+    maskedEmail: maskEmail(email),
+    comment,
+    created_at: new Date().toISOString(),
+  };
+
+  d.insights[idx].comments.push(entry);
+  save();
+  return {
+    ok: true,
+    comment: formatPublicComment(entry),
+    commentCount: d.insights[idx].comments.length,
+  };
+}
+
+function deleteInsightComment(idOrSlug, commentId) {
+  const d = load();
+  const idx = findInsightIndex(d.insights, idOrSlug);
+  if (idx === -1) return false;
+  const existing = Array.isArray(d.insights[idx].comments) ? d.insights[idx].comments : [];
+  const next = existing.filter(c => c.id !== commentId);
+  if (next.length === existing.length) return false;
+  d.insights[idx].comments = next;
+  save();
+  return true;
+}
+
 module.exports = {
   getProducts, getProduct, addProduct, updateProduct, deleteProduct,
   getCategories, getCategory, addCategory, updateCategory, deleteCategory,
@@ -1045,4 +1166,5 @@ module.exports = {
   getErpSettings, updateErpSettings, generateNextSoNumber,
   getSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, deleteSalesOrder,
   getInsights, getInsight, addInsight, updateInsight, deleteInsight, getNextInsightEdition,
+  getInsightComments, addInsightComment, deleteInsightComment,
 };
