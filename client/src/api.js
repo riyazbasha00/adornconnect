@@ -396,3 +396,162 @@ export async function deleteInsightComment(idOrSlug, commentId) {
     { method: 'DELETE' }
   );
 }
+
+// Resellers APIs
+export async function fetchResellers(params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  return api(`${BASE}/resellers${qs ? '?' + qs : ''}`);
+}
+
+export async function fetchResellerNetworkInfo() {
+  return api(`${BASE}/resellers/network-info`);
+}
+
+export async function fetchReseller(idOrCode) {
+  return api(`${BASE}/resellers/${encodeURIComponent(idOrCode)}`);
+}
+
+export async function createReseller(data) {
+  return api(`${BASE}/resellers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateReseller(id, data) {
+  return api(`${BASE}/resellers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function deleteReseller(id) {
+  return api(`${BASE}/resellers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function registerResellerCustomer(resellerId, data) {
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/register-customer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function loginResellerCustomer(resellerId, username, password) {
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/customer-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function fetchResellerCustomerWallet(resellerId, customerToken) {
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/customer-me`, {
+    headers: { Authorization: `Bearer ${customerToken}` },
+  });
+}
+
+export async function uploadResellerCustomerInvoice(resellerId, customerToken, formData) {
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/upload-invoice`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${customerToken}` },
+    body: formData,
+  });
+}
+
+export async function redeemResellerCustomerPoints(resellerId, customerToken, data) {
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/redeem`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function fetchResellerLoyaltyAdmin(resellerId) {
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/loyalty-admin`);
+}
+
+export async function updateResellerRedemptionStatus(resellerId, redemptionId, status) {
+  return api(
+    `${BASE}/resellers/${encodeURIComponent(resellerId)}/redemptions/${encodeURIComponent(redemptionId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    }
+  );
+}
+
+// Customer Loyalty Portal APIs
+export async function customerPortalLogin(username, password) {
+  return api(`${BASE}/customer/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function fetchCustomerPortalMe(customerToken) {
+  return api(`${BASE}/customer/me`, {
+    headers: { Authorization: `Bearer ${customerToken}` },
+  });
+}
+
+export async function redeemCustomerPortalPoints(customerToken, data) {
+  return api(`${BASE}/customer/redeem`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify(data),
+  });
+}
+
+// ERP Day Activities APIs (Morning to Evening logs)
+export async function fetchErpDayActivities(token, params = {}) {
+  const qs = new URLSearchParams(params).toString();
+  return api(`${BASE}/erp/day-activities${qs ? '?' + qs : ''}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function fetchErpActivitySalesPersons(token) {
+  return api(`${BASE}/erp/day-activities/salespersons`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}
+
+export async function createErpDayActivity(token, data) {
+  return api(`${BASE}/erp/day-activities`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateErpDayActivity(token, id, updates) {
+  return api(`${BASE}/erp/day-activities/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(updates),
+  });
+}
+
+export async function deleteErpDayActivity(token, id) {
+  return api(`${BASE}/erp/day-activities/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+}

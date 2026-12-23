@@ -12,6 +12,7 @@ import {
   deleteErpUser
 } from '../api';
 import ErpSalesOrders from '../components/ErpSalesOrders';
+import ErpDayActivities from '../components/ErpDayActivities';
 import DigitalSignaturePad from '../components/DigitalSignaturePad';
 import ErpSoFormatSettings from '../components/ErpSoFormatSettings';
 import './ErpLogin.css';
@@ -278,11 +279,13 @@ export default function ErpLogin() {
       ? [
           { id: 'users', label: 'User Management', icon: 'fa-users-cog' },
           { id: 'so-format', label: 'Sales Order Format', icon: 'fa-hashtag' },
+          { id: 'day-activities', label: 'Day Activities', icon: 'fa-calendar-check' },
           { id: 'overview', label: 'Account Overview', icon: 'fa-th-large' },
           { id: 'security', label: 'Change Password', icon: 'fa-key' }
         ]
       : [
           { id: 'sales-orders', label: 'Sales Orders', icon: 'fa-file-invoice' },
+          { id: 'day-activities', label: 'Day Activities', icon: 'fa-calendar-check' },
           { id: 'overview', label: 'My Account', icon: 'fa-user-circle' },
           { id: 'security', label: 'Change Password', icon: 'fa-key' }
         ];
@@ -403,6 +406,10 @@ export default function ErpLogin() {
             <div className="erp-ws-stack">
               {currentSection.id === 'sales-orders' && !superAdmin && (
                 <ErpSalesOrders token={token} currentUser={user} />
+              )}
+
+              {currentSection.id === 'day-activities' && (
+                <ErpDayActivities token={token} currentUser={user} />
               )}
 
               {currentSection.id === 'so-format' && superAdmin && (

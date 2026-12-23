@@ -16,7 +16,10 @@ const enrollmentsRouter = require('./routes/enrollments');
 const certificatesRouter = require('./routes/certificates');
 const erpAuthRouter = require('./routes/erpAuth');
 const erpSalesOrdersRouter = require('./routes/erpSalesOrders');
+const erpDayActivitiesRouter = require('./routes/erpDayActivities');
 const insightsRouter = require('./routes/insights');
+const resellersRouter = require('./routes/resellers');
+const customerPortalRouter = require('./routes/customerPortal');
 const { getBanner, updateBanner, getProducts, getCategories } = require('./db');
 
 const app = express();
@@ -108,8 +111,11 @@ app.use('/api/downloads', downloadsRouter);
 app.use('/api/enrollments', enrollmentsRouter);
 app.use('/api/certificates', certificatesRouter);
 app.use('/api/erp/sales-orders', erpSalesOrdersRouter);
+app.use('/api/erp/day-activities', erpDayActivitiesRouter);
 app.use('/api/erp', erpAuthRouter);
 app.use('/api/insights', insightsRouter);
+app.use('/api/resellers', resellersRouter);
+app.use('/api/customer', customerPortalRouter);
 
 app.get('/api/banner', (req, res) => {
   res.json(getBanner());

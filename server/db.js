@@ -113,6 +113,26 @@ function load() {
     if (!data.downloads) data.downloads = [];
     if (!data.enrollments) data.enrollments = [];
     if (!data.certificates) data.certificates = [];
+    if (!Array.isArray(data.resellers)) {
+      data.resellers = [];
+      save();
+    }
+    if (!Array.isArray(data.erpDayActivities)) {
+      data.erpDayActivities = [];
+      save();
+    }
+    if (!Array.isArray(data.resellerCustomers)) {
+      data.resellerCustomers = [];
+      save();
+    }
+    if (!Array.isArray(data.resellerInvoices)) {
+      data.resellerInvoices = [];
+      save();
+    }
+    if (!Array.isArray(data.resellerRedemptions)) {
+      data.resellerRedemptions = [];
+      save();
+    }
     if (!data.erpSettings || typeof data.erpSettings !== 'object') {
       data.erpSettings = defaultErpSettings();
       save();
@@ -1154,6 +1174,677 @@ function deleteInsightComment(idOrSlug, commentId) {
   return true;
 }
 
+// ── Resellers CRUD ──
+function getResellers() {
+  const list = [...(load().resellers || [])];
+  return list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+}
+
+function getReseller(idOrCode) {
+  if (!idOrCode) return null;
+  const key = String(idOrCode).trim().toLowerCase();
+  return (load().resellers || []).find(r =>
+    String(r.id || '').toLowerCase() === key ||
+    String(r.code || '').toLowerCase() === key
+  ) || null;
+}
+
+function generateNextResellerCode(list) {
+  let maxNum = 0;
+  for (const r of list || []) {
+    const m = String(r.code || r.id || '').match(/RSL-(\d+)/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  return `RSL-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+function addReseller(payload = {}) {
+  const d = load();
+  if (!Array.isArray(d.resellers)) d.resellers = [];
+
+  const name = String(payload.name || '').trim();
+  if (!name) return { ok: false, error: 'Reseller name is required.' };
+
+  const email = String(payload.email || '').trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+
+  const code = generateNextResellerCode(d.resellers);
+  const reseller = {
+    id: code,
+    code,
+    name,
+    contactPerson: String(payload.contactPerson || '').trim(),
+    contactNumber: String(payload.contactNumber || '').trim(),
+    mobileNumber: String(payload.mobileNumber || '').trim(),
+    email,
+    address: String(payload.address || '').trim(),
+    city: String(payload.city || '').trim(),
+    logo: String(payload.logo || '').trim(),
+    tier: String(payload.tier || 'Authorized Reseller').trim() || 'Authorized Reseller',
+    status: String(payload.status || 'Active').trim() === 'Inactive' ? 'Inactive' : 'Active',
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  d.resellers.push(reseller);
+  save();
+  return { ok: true, reseller };
+}
+
+function updateReseller(id, updates = {}) {
+  const d = load();
+  if (!Array.isArray(d.resellers)) return { ok: false, error: 'Reseller not found.' };
+  const idx = d.resellers.findIndex(r => r.id === id || r.code === id);
+  if (idx === -1) return { ok: false, error: 'Reseller not found.' };
+
+  const existing = d.resellers[idx];
+  const nextName = updates.name !== undefined ? String(updates.name).trim() : existing.name;
+  if (!nextName) return { ok: false, error: 'Reseller name is required.' };
+
+  const nextEmail = updates.email !== undefined ? String(updates.email).trim() : existing.email;
+  if (nextEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(nextEmail)) {
+    return { ok: false, error: 'Please enter a valid email address.' };
+  }
+
+  const merged = {
+    ...existing,
+    name: nextName,
+    contactPerson: updates.contactPerson !== undefined ? String(updates.contactPerson).trim() : (existing.contactPerson || ''),
+    contactNumber: updates.contactNumber !== undefined ? String(updates.contactNumber).trim() : (existing.contactNumber || ''),
+    mobileNumber: updates.mobileNumber !== undefined ? String(updates.mobileNumber).trim() : (existing.mobileNumber || ''),
+    email: nextEmail,
+    address: updates.address !== undefined ? String(updates.address).trim() : (existing.address || ''),
+    city: updates.city !== undefined ? String(updates.city).trim() : (existing.city || ''),
+    logo: updates.logo !== undefined ? String(updates.logo).trim() : (existing.logo || ''),
+    tier: updates.tier !== undefined ? (String(updates.tier).trim() || 'Authorized Reseller') : (existing.tier || 'Authorized Reseller'),
+    status: updates.status !== undefined ? (String(updates.status).trim() === 'Inactive' ? 'Inactive' : 'Active') : (existing.status || 'Active'),
+    updated_at: new Date().toISOString(),
+  };
+
+  d.resellers[idx] = merged;
+  save();
+  return { ok: true, reseller: merged };
+}
+
+function deleteReseller(id) {
+  const d = load();
+  if (!Array.isArray(d.resellers)) return false;
+  const len = d.resellers.length;
+  d.resellers = d.resellers.filter(r => r.id !== id && r.code !== id);
+  if (d.resellers.length === len) return false;
+  save();
+  return true;
+}
+
+// ── Reseller Scan-to-Win Customers, Offers, Invoices & Loyalty Points ──
+const RESELLER_OFFERS = [
+  {
+    id: 'offer-100',
+    spendAed: 100,
+    spendLabel: 'AED 100',
+    title: 'Get 2 × 2-metre Patch Cords',
+    pointsBonus: 10,
+    visual: 'patch-2',
+  },
+  {
+    id: 'offer-200',
+    spendAed: 200,
+    spendLabel: 'AED 200',
+    title: 'Get 4 Patch Cords OR 1 Packet of 50 RJ45 UTP Connectors',
+    pointsBonus: 20,
+    visual: 'patch-rj45',
+  },
+  {
+    id: 'offer-500',
+    spendAed: 500,
+    spendLabel: 'AED 500',
+    title: 'Get 2 HDMI Cables',
+    pointsBonus: 50,
+    visual: 'hdmi-2',
+  },
+  {
+    id: 'offer-2000',
+    spendAed: 2000,
+    spendLabel: 'AED 2,000',
+    title: 'Get ADORN Products Worth AED 100 Free',
+    badgeValue: 'AED 100 Value',
+    pointsBonus: 200,
+    visual: 'gift-100',
+  },
+  {
+    id: 'offer-5000',
+    spendAed: 5000,
+    spendLabel: 'AED 5,000',
+    title: 'Get ADORN Products Worth AED 200 Free',
+    badgeValue: 'AED 200 Value',
+    pointsBonus: 500,
+    visual: 'gift-200',
+  },
+];
+
+function sanitizeCustomer(c, resellerCode = '') {
+  if (!c) return null;
+  const wallets = c.wallets && typeof c.wallets === 'object' ? c.wallets : {};
+  const balance = resellerCode ? Number(wallets[resellerCode] || 0) : 0;
+  return {
+    id: c.id,
+    username: c.username,
+    fullName: c.fullName,
+    contactNumber: c.contactNumber,
+    email: c.email,
+    registeredResellerId: c.registeredResellerId || '',
+    registeredResellerName: c.registeredResellerName || '',
+    pointsBalance: balance,
+    wallets,
+    created_at: c.created_at,
+  };
+}
+
+function generateCustomerUsername(fullName, existingList) {
+  const base = String(fullName || 'adorn')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .slice(0, 8) || 'adorn';
+  let candidate = '';
+  for (let i = 0; i < 20; i++) {
+    const suffix = Math.floor(1000 + Math.random() * 9000);
+    candidate = `${base}${suffix}`;
+    if (!existingList.some(c => (c.username || '').toLowerCase() === candidate)) {
+      return candidate;
+    }
+  }
+  return `${base}${Date.now().toString().slice(-5)}`;
+}
+
+function generateReadablePassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let tail = '';
+  for (let i = 0; i < 5; i++) {
+    tail += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `ADR-${tail}`;
+}
+
+function registerResellerCustomer(resellerIdOrCode, payload = {}) {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return { ok: false, status: 404, error: 'Reseller not found.' };
+
+  const fullName = String(payload.fullName || payload.name || '').trim();
+  const contactNumber = String(payload.contactNumber || payload.phone || '').trim();
+  const email = String(payload.email || '').trim().toLowerCase();
+
+  if (!fullName) return { ok: false, status: 400, error: 'Full Name is required.' };
+  if (!contactNumber) return { ok: false, status: 400, error: 'Contact Number is required.' };
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, status: 400, error: 'Please enter a valid Email Address.' };
+  }
+
+  if (!Array.isArray(d.resellerCustomers)) d.resellerCustomers = [];
+
+  const existing = d.resellerCustomers.find(
+    c => (c.email || '').toLowerCase() === email
+  );
+  if (existing) {
+    return {
+      ok: false,
+      status: 409,
+      alreadyRegistered: true,
+      existingUsername: existing.username,
+      error: `Email ${email} is already registered with ADORN (@${existing.username}). Please sign in with your ADORN username & password.`,
+    };
+  }
+
+  const username = generateCustomerUsername(fullName, d.resellerCustomers);
+  const plainPassword = generateReadablePassword();
+  const rCode = reseller.code || reseller.id;
+
+  const customer = {
+    id: 'CUST-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    username,
+    passwordHash: hashPassword(plainPassword),
+    fullName,
+    contactNumber,
+    email,
+    registeredResellerId: rCode,
+    registeredResellerName: reseller.name,
+    wallets: { [rCode]: 0 },
+    created_at: new Date().toISOString(),
+  };
+
+  d.resellerCustomers.push(customer);
+  save();
+
+  return {
+    ok: true,
+    reseller,
+    customer: sanitizeCustomer(customer, rCode),
+    generatedCredentials: {
+      username,
+      password: plainPassword,
+    },
+  };
+}
+
+function findCustomerById(id) {
+  if (!id) return null;
+  return (load().resellerCustomers || []).find(c => c.id === id) || null;
+}
+
+function authenticateResellerCustomer(usernameOrEmail, password) {
+  const key = String(usernameOrEmail || '').trim().toLowerCase();
+  if (!key || !password) return null;
+  const d = load();
+  const list = Array.isArray(d.resellerCustomers) ? d.resellerCustomers : [];
+  const c = list.find(
+    u => (u.username || '').toLowerCase() === key || (u.email || '').toLowerCase() === key
+  );
+  if (!c || !verifyPassword(password, c.passwordHash)) return null;
+  return c;
+}
+
+function getCustomerWalletForReseller(customerId, resellerIdOrCode) {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return null;
+  const rCode = reseller.code || reseller.id;
+  const customer = (d.resellerCustomers || []).find(c => c.id === customerId);
+  if (!customer) return null;
+
+  const invoices = (d.resellerInvoices || [])
+    .filter(inv => inv.customerId === customerId && inv.resellerId === rCode)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  const redemptions = (d.resellerRedemptions || [])
+    .filter(rdm => rdm.customerId === customerId && rdm.resellerId === rCode)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  return {
+    reseller,
+    customer: sanitizeCustomer(customer, rCode),
+    pointsBalance: Number(customer.wallets?.[rCode] || 0),
+    invoices,
+    redemptions,
+  };
+}
+
+function submitCustomerInvoice(customerId, resellerIdOrCode, payload = {}) {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return { ok: false, status: 404, error: 'Reseller not found.' };
+  const rCode = reseller.code || reseller.id;
+
+  const cIdx = (d.resellerCustomers || []).findIndex(c => c.id === customerId);
+  if (cIdx === -1) return { ok: false, status: 404, error: 'Customer account not found.' };
+
+  const invoiceUrl = String(payload.invoiceUrl || '').trim();
+  if (!invoiceUrl) {
+    return { ok: false, status: 400, error: 'Please select and upload your purchase invoice (JPG, PNG, or PDF).' };
+  }
+
+  const invoiceNumber = String(payload.invoiceNumber || '').trim();
+  const offer = RESELLER_OFFERS.find(o => o.id === payload.selectedOfferId) || null;
+  const rawAmt = Number(payload.purchaseAmount);
+  const purchaseAmount = Number.isFinite(rawAmt) && rawAmt > 0
+    ? rawAmt
+    : (offer ? offer.spendAed : 100);
+
+  // 1 Loyalty Point per AED 10 spent (minimum 10 pts)
+  const pointsEarned = Math.max(10, Math.round(purchaseAmount / 10));
+
+  if (!Array.isArray(d.resellerInvoices)) d.resellerInvoices = [];
+  const cust = d.resellerCustomers[cIdx];
+  if (!cust.wallets || typeof cust.wallets !== 'object') cust.wallets = {};
+  cust.wallets[rCode] = Number(cust.wallets[rCode] || 0) + pointsEarned;
+
+  const entry = {
+    id: 'INV-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    resellerId: rCode,
+    resellerName: reseller.name,
+    customerId: cust.id,
+    customerUsername: cust.username,
+    customerName: cust.fullName,
+    selectedOfferId: offer ? offer.id : '',
+    selectedOfferLabel: offer ? `${offer.spendLabel} — ${offer.title}` : 'Standard ADORN Purchase',
+    invoiceNumber: invoiceNumber || 'N/A',
+    purchaseAmount,
+    pointsEarned,
+    invoiceUrl,
+    invoiceFileName: String(payload.invoiceFileName || 'invoice').trim(),
+    status: 'Credited',
+    created_at: new Date().toISOString(),
+  };
+
+  d.resellerInvoices.push(entry);
+  save();
+
+  return {
+    ok: true,
+    invoice: entry,
+    pointsBalance: cust.wallets[rCode],
+  };
+}
+
+function redeemResellerPoints(customerId, resellerIdOrCode, payload = {}) {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return { ok: false, status: 404, error: 'Reseller not found.' };
+  const rCode = reseller.code || reseller.id;
+
+  const cIdx = (d.resellerCustomers || []).findIndex(c => c.id === customerId);
+  if (cIdx === -1) return { ok: false, status: 404, error: 'Customer account not found.' };
+
+  const cust = d.resellerCustomers[cIdx];
+  if (!cust.wallets || typeof cust.wallets !== 'object') cust.wallets = {};
+  const available = Number(cust.wallets[rCode] || 0);
+
+  const pts = Math.floor(Number(payload.points));
+  if (!Number.isFinite(pts) || pts <= 0) {
+    return { ok: false, status: 400, error: 'Enter a valid number of points to redeem.' };
+  }
+  if (pts > available) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Insufficient points at ${reseller.name}. Available balance: ${available} pts.`,
+    };
+  }
+
+  cust.wallets[rCode] = available - pts;
+  if (!Array.isArray(d.resellerRedemptions)) d.resellerRedemptions = [];
+
+  const voucherCode = `RDM-${rCode.replace(/[^A-Z0-9]/gi, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+  const redemption = {
+    id: 'RDM-' + Date.now().toString(36).toUpperCase(),
+    voucherCode,
+    resellerId: rCode,
+    resellerName: reseller.name,
+    customerId: cust.id,
+    customerUsername: cust.username,
+    customerName: cust.fullName,
+    pointsRedeemed: pts,
+    rewardLabel: String(payload.rewardLabel || `Redeem ${pts} pts at ${reseller.name}`).trim(),
+    status: 'Active Voucher',
+    created_at: new Date().toISOString(),
+  };
+
+  d.resellerRedemptions.push(redemption);
+  save();
+
+  return {
+    ok: true,
+    redemption,
+    pointsBalance: cust.wallets[rCode],
+  };
+}
+
+function getResellerLoyaltyAdmin(resellerIdOrCode) {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return null;
+  const rCode = reseller.code || reseller.id;
+
+  const invoices = (d.resellerInvoices || [])
+    .filter(i => i.resellerId === rCode)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  const redemptions = (d.resellerRedemptions || [])
+    .filter(r => r.resellerId === rCode)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  const custIdsWithActivity = new Set([
+    ...invoices.map(i => i.customerId),
+    ...redemptions.map(r => r.customerId),
+  ]);
+
+  const customers = (d.resellerCustomers || [])
+    .filter(c => c.registeredResellerId === rCode || custIdsWithActivity.has(c.id))
+    .map(c => sanitizeCustomer(c, rCode))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  return { reseller, customers, invoices, redemptions };
+}
+
+function markResellerRedemptionUsed(resellerIdOrCode, redemptionId, nextStatus = 'Redeemed at Store') {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return { ok: false, error: 'Reseller not found.' };
+  const rCode = reseller.code || reseller.id;
+  const list = Array.isArray(d.resellerRedemptions) ? d.resellerRedemptions : [];
+  const item = list.find(r => r.id === redemptionId && r.resellerId === rCode);
+  if (!item) return { ok: false, error: 'Voucher not found.' };
+  item.status = nextStatus === 'Active Voucher' ? 'Active Voucher' : 'Redeemed at Store';
+  item.updated_at = new Date().toISOString();
+  save();
+  return { ok: true, redemption: item };
+}
+
+function getCustomerPortalSummary(customerId) {
+  const d = load();
+  const customer = (d.resellerCustomers || []).find(c => c.id === customerId);
+  if (!customer) return null;
+
+  const invoices = (d.resellerInvoices || [])
+    .filter(inv => inv.customerId === customerId)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  const redemptions = (d.resellerRedemptions || [])
+    .filter(rdm => rdm.customerId === customerId)
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  const wallets = customer.wallets && typeof customer.wallets === 'object' ? customer.wallets : {};
+  const resellerCodes = new Set([
+    ...(customer.registeredResellerId ? [customer.registeredResellerId] : []),
+    ...Object.keys(wallets),
+    ...invoices.map(i => i.resellerId),
+    ...redemptions.map(r => r.resellerId),
+  ]);
+
+  const resellerWallets = [];
+  for (const code of resellerCodes) {
+    if (!code) continue;
+    const resellerObj = getReseller(code);
+    const invsForStore = invoices.filter(i => i.resellerId === code);
+    const rdmsForStore = redemptions.filter(r => r.resellerId === code);
+    const totalEarned = invsForStore.reduce((sum, i) => sum + (Number(i.pointsEarned) || 0), 0);
+    const totalRedeemed = rdmsForStore.reduce((sum, r) => sum + (Number(r.pointsRedeemed) || 0), 0);
+    const pointsBalance = Number(wallets[code] || 0);
+
+    resellerWallets.push({
+      resellerId: code,
+      resellerName: (resellerObj && resellerObj.name) || (invsForStore[0]?.resellerName) || (code === customer.registeredResellerId ? customer.registeredResellerName : code),
+      resellerLogo: (resellerObj && resellerObj.logo) || '',
+      resellerCity: (resellerObj && (resellerObj.city || resellerObj.address)) || '',
+      resellerMobile: (resellerObj && (resellerObj.mobileNumber || resellerObj.contactNumber)) || '',
+      pointsBalance,
+      totalEarned,
+      totalRedeemed,
+      invoiceCount: invsForStore.length,
+    });
+  }
+
+  resellerWallets.sort((a, b) => b.pointsBalance - a.pointsBalance || b.totalEarned - a.totalEarned);
+
+  const totalPointsBalance = resellerWallets.reduce((s, w) => s + w.pointsBalance, 0);
+  const totalEarnedPoints = invoices.reduce((s, i) => s + (Number(i.pointsEarned) || 0), 0);
+  const totalRedeemedPoints = redemptions.reduce((s, r) => s + (Number(r.pointsRedeemed) || 0), 0);
+
+  return {
+    customer: sanitizeCustomer(customer, customer.registeredResellerId || ''),
+    totalPointsBalance,
+    totalEarnedPoints,
+    totalRedeemedPoints,
+    resellerWallets,
+    invoices,
+    redemptions,
+    offers: RESELLER_OFFERS,
+  };
+}
+
+// ── ERP Salesperson Day Activities (Morning to Evening) ──
+function inferPeriodFromTime(timeStr) {
+  const m = String(timeStr || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return 'Morning';
+  const hour = parseInt(m[1], 10);
+  if (hour < 12) return 'Morning';
+  if (hour < 16) return 'Afternoon';
+  return 'Evening';
+}
+
+function normalizePeriod(rawPeriod, startTime) {
+  const val = String(rawPeriod || '').trim().toLowerCase();
+  if (val === 'morning') return 'Morning';
+  if (val === 'afternoon') return 'Afternoon';
+  if (val === 'evening') return 'Evening';
+  return inferPeriodFromTime(startTime);
+}
+
+function getErpDayActivities() {
+  const list = [...(load().erpDayActivities || [])];
+  const periodOrder = { Morning: 1, Afternoon: 2, Evening: 3 };
+  return list.sort((a, b) => {
+    const dateCmp = String(b.activityDate || '').localeCompare(String(a.activityDate || ''));
+    if (dateCmp !== 0) return dateCmp;
+    const tA = String(a.startTime || '');
+    const tB = String(b.startTime || '');
+    if (tA && tB && tA !== tB) return tA.localeCompare(tB);
+    const pCmp = (periodOrder[a.period] || 9) - (periodOrder[b.period] || 9);
+    if (pCmp !== 0) return pCmp;
+    return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+  });
+}
+
+function getErpDayActivity(id) {
+  if (!id) return null;
+  return (load().erpDayActivities || []).find(a => a.id === id) || null;
+}
+
+function createErpDayActivity(payload = {}, actor) {
+  const d = load();
+  if (!Array.isArray(d.erpDayActivities)) d.erpDayActivities = [];
+
+  const activityDate = String(payload.activityDate || new Date().toISOString().slice(0, 10)).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(activityDate)) {
+    return { ok: false, error: 'Valid activity date (YYYY-MM-DD) is required.' };
+  }
+
+  const description = String(payload.description || '').trim();
+  if (!description) {
+    return { ok: false, error: 'Please describe the activity or task performed.' };
+  }
+
+  const startTime = String(payload.startTime || '').trim();
+  const endTime = String(payload.endTime || '').trim();
+  if (startTime && endTime && endTime < startTime) {
+    return { ok: false, error: 'End time cannot be earlier than start time.' };
+  }
+
+  const period = normalizePeriod(payload.period, startTime);
+  const actorName = actor ? (actor.fullName || actor.username) : '';
+
+  const entry = {
+    id: 'ACT-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    activityDate,
+    period,
+    startTime,
+    endTime,
+    activityType: String(payload.activityType || 'Client Visit').trim() || 'Client Visit',
+    customerName: String(payload.customerName || '').trim(),
+    contactInfo: String(payload.contactInfo || '').trim(),
+    location: String(payload.location || '').trim(),
+    description,
+    outcome: String(payload.outcome || '').trim(),
+    status: String(payload.status || 'Completed').trim() || 'Completed',
+    createdBy: actor ? actor.username : '',
+    createdByName: actorName,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  d.erpDayActivities.push(entry);
+  save();
+  return { ok: true, activity: entry };
+}
+
+function updateErpDayActivity(id, updates = {}, actor) {
+  const d = load();
+  if (!Array.isArray(d.erpDayActivities)) return { ok: false, status: 404, error: 'Activity not found.' };
+  const idx = d.erpDayActivities.findIndex(a => a.id === id);
+  if (idx === -1) return { ok: false, status: 404, error: 'Activity not found.' };
+
+  const existing = d.erpDayActivities[idx];
+  const roleLower = (actor?.role || '').toLowerCase();
+  const isPrivileged = roleLower === 'manager' || roleLower === 'super admin' || (actor?.username || '').toLowerCase() === 'admin';
+  const isOwner = actor && (existing.createdBy || '').toLowerCase() === (actor.username || '').toLowerCase();
+  if (!isPrivileged && !isOwner) {
+    return { ok: false, status: 403, error: 'You can only edit your own day activities.' };
+  }
+
+  const nextDate = updates.activityDate !== undefined ? String(updates.activityDate).trim() : existing.activityDate;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+    return { ok: false, status: 400, error: 'Valid activity date (YYYY-MM-DD) is required.' };
+  }
+
+  const nextDesc = updates.description !== undefined ? String(updates.description).trim() : existing.description;
+  if (!nextDesc) {
+    return { ok: false, status: 400, error: 'Activity description cannot be empty.' };
+  }
+
+  const nextStart = updates.startTime !== undefined ? String(updates.startTime).trim() : (existing.startTime || '');
+  const nextEnd = updates.endTime !== undefined ? String(updates.endTime).trim() : (existing.endTime || '');
+  if (nextStart && nextEnd && nextEnd < nextStart) {
+    return { ok: false, status: 400, error: 'End time cannot be earlier than start time.' };
+  }
+
+  const nextPeriod = updates.period !== undefined
+    ? normalizePeriod(updates.period, nextStart)
+    : existing.period;
+
+  const merged = {
+    ...existing,
+    activityDate: nextDate,
+    period: nextPeriod,
+    startTime: nextStart,
+    endTime: nextEnd,
+    activityType: updates.activityType !== undefined ? (String(updates.activityType).trim() || 'Client Visit') : existing.activityType,
+    customerName: updates.customerName !== undefined ? String(updates.customerName).trim() : (existing.customerName || ''),
+    contactInfo: updates.contactInfo !== undefined ? String(updates.contactInfo).trim() : (existing.contactInfo || ''),
+    location: updates.location !== undefined ? String(updates.location).trim() : (existing.location || ''),
+    description: nextDesc,
+    outcome: updates.outcome !== undefined ? String(updates.outcome).trim() : (existing.outcome || ''),
+    status: updates.status !== undefined ? (String(updates.status).trim() || 'Completed') : (existing.status || 'Completed'),
+    updated_at: new Date().toISOString(),
+  };
+
+  d.erpDayActivities[idx] = merged;
+  save();
+  return { ok: true, activity: merged };
+}
+
+function deleteErpDayActivity(id, actor) {
+  const d = load();
+  if (!Array.isArray(d.erpDayActivities)) return { ok: false, status: 404, error: 'Activity not found.' };
+  const idx = d.erpDayActivities.findIndex(a => a.id === id);
+  if (idx === -1) return { ok: false, status: 404, error: 'Activity not found.' };
+
+  const existing = d.erpDayActivities[idx];
+  const roleLower = (actor?.role || '').toLowerCase();
+  const isPrivileged = roleLower === 'manager' || roleLower === 'super admin' || (actor?.username || '').toLowerCase() === 'admin';
+  const isOwner = actor && (existing.createdBy || '').toLowerCase() === (actor.username || '').toLowerCase();
+  if (!isPrivileged && !isOwner) {
+    return { ok: false, status: 403, error: 'You can only delete your own day activities.' };
+  }
+
+  d.erpDayActivities.splice(idx, 1);
+  save();
+  return { ok: true };
+}
+
 module.exports = {
   getProducts, getProduct, addProduct, updateProduct, deleteProduct,
   getCategories, getCategory, addCategory, updateCategory, deleteCategory,
@@ -1167,4 +1858,9 @@ module.exports = {
   getSalesOrders, getSalesOrder, createSalesOrder, updateSalesOrder, deleteSalesOrder,
   getInsights, getInsight, addInsight, updateInsight, deleteInsight, getNextInsightEdition,
   getInsightComments, addInsightComment, deleteInsightComment,
+  getResellers, getReseller, addReseller, updateReseller, deleteReseller,
+  RESELLER_OFFERS, registerResellerCustomer, findCustomerById, authenticateResellerCustomer,
+  getCustomerWalletForReseller, submitCustomerInvoice, redeemResellerPoints,
+  getResellerLoyaltyAdmin, markResellerRedemptionUsed, getCustomerPortalSummary,
+  getErpDayActivities, getErpDayActivity, createErpDayActivity, updateErpDayActivity, deleteErpDayActivity,
 };

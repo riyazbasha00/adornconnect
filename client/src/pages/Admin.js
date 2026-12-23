@@ -6,9 +6,10 @@ import {
   fetchDownloads, addDownload, deleteDownload, uploadDocument,
   fetchEnrollments, updateEnrollment as apiUpdateEnrollment, deleteEnrollment as apiDeleteEnrollment,
   fetchCertificates, createCertificate, updateCertificate as apiUpdateCertificate, deleteCertificate as apiDeleteCertificate,
-  fetchInsights
+  fetchInsights, fetchResellers
 } from '../api';
 import AdminInsightsTab from '../components/AdminInsightsTab';
+import AdminResellersTab from '../components/AdminResellersTab';
 import { QRCodeView } from '../utils/qr';
 import './Admin.css';
 
@@ -95,6 +96,7 @@ export default function Admin() {
   const [copiedCertNum, setCopiedCertNum] = useState('');
 
   const [insights, setInsights] = useState([]);
+  const [resellers, setResellers] = useState([]);
 
   const showToast = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
@@ -108,14 +110,15 @@ export default function Admin() {
 
   const loadData = useCallback(async () => {
     try {
-      const [prods, cats, banner, dl, enrs, certs, insList] = await Promise.all([
+      const [prods, cats, banner, dl, enrs, certs, insList, resList] = await Promise.all([
         fetchProducts(),
         fetchCategories(true),
         fetchBanner(),
         fetchDownloads(),
         fetchEnrollments(),
         fetchCertificates(),
-        fetchInsights(true)
+        fetchInsights(true),
+        fetchResellers()
       ]);
       setProducts(prods);
       setCategories(cats);
@@ -124,12 +127,14 @@ export default function Admin() {
       setEnrollments(enrs || []);
       setCertificates(certs || []);
       setInsights(insList || []);
+      setResellers(resList || []);
     } catch {
       setProducts([]);
       setCategories([]);
       setEnrollments([]);
       setCertificates([]);
       setInsights([]);
+      setResellers([]);
     }
   }, []);
 
@@ -679,6 +684,10 @@ export default function Admin() {
           <i className="fas fa-newspaper"></i> Insights Articles
           {insights.length > 0 && <span className="side-badge" style={{ background: '#00a896' }}>{insights.length}</span>}
         </a>
+        <a href="#!" className={tab === 'resellers' ? 'active' : ''} onClick={() => setTab('resellers')}>
+          <i className="fas fa-store"></i> Resellers
+          {resellers.length > 0 && <span className="side-badge" style={{ background: '#2563eb' }}>{resellers.length}</span>}
+        </a>
         <a href="#!" className="logout-link" onClick={() => { localStorage.removeItem('adorn_admin'); window.location.href = '/'; }}><i className="fas fa-sign-out-alt"></i> Logout</a>
       </aside>
 
@@ -706,6 +715,11 @@ export default function Admin() {
                 <i className="fas fa-newspaper" style={{ color: '#00a896' }}></i>
                 <strong style={{ color: '#00a896' }}>{insights.length}</strong>
                 <span>Insights Articles</span>
+              </div>
+              <div className="dash-card dash-clickable" onClick={() => setTab('resellers')} style={{ cursor: 'pointer' }}>
+                <i className="fas fa-store" style={{ color: '#2563eb' }}></i>
+                <strong style={{ color: '#2563eb' }}>{resellers.length}</strong>
+                <span>Resellers</span>
               </div>
             </div>
 
@@ -1418,6 +1432,14 @@ export default function Admin() {
         {tab === 'insights' && (
           <AdminInsightsTab
             insights={insights}
+            loadData={loadData}
+            showToast={showToast}
+          />
+        )}
+
+        {tab === 'resellers' && (
+          <AdminResellersTab
+            resellers={resellers}
             loadData={loadData}
             showToast={showToast}
           />

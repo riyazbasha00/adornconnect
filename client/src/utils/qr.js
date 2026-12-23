@@ -154,6 +154,7 @@ const QRUtil = {
     [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42]
   ],
   G15: (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0),
+  G18: (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0),
   G15_MASK: (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1),
   getBCHTypeInfo(data) {
     let d = data << 10;
@@ -161,6 +162,13 @@ const QRUtil = {
       d ^= QRUtil.G15 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G15));
     }
     return ((data << 10) | d) ^ QRUtil.G15_MASK;
+  },
+  getBCHTypeNumber(data) {
+    let d = data << 12;
+    while (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18) >= 0) {
+      d ^= QRUtil.G18 << (QRUtil.getBCHDigit(d) - QRUtil.getBCHDigit(QRUtil.G18));
+    }
+    return (data << 12) | d;
   },
   getBCHDigit(data) {
     let digit = 0;
@@ -228,7 +236,18 @@ class QRCodeModel {
     this.setupPositionAdjustPattern();
     this.setupTimingPattern();
     this.setupTypeInfo(test, maskPattern);
+    if (this.typeNumber >= 7) {
+      this.setupTypeNumber(test);
+    }
     this.mapData(QRCodeModel.createData(this.typeNumber, this.errorCorrectLevel, this.dataList), maskPattern);
+  }
+  setupTypeNumber(test) {
+    const bits = QRUtil.getBCHTypeNumber(this.typeNumber);
+    for (let i = 0; i < 18; i++) {
+      const mod = !test && ((bits >> i) & 1) === 1;
+      this.modules[Math.floor(i / 3)][i % 3 + this.moduleCount - 8 - 3] = mod;
+      this.modules[i % 3 + this.moduleCount - 8 - 3][Math.floor(i / 3)] = mod;
+    }
   }
   setupPositionProbePattern(row, col) {
     for (let r = -1; r <= 7; r++) {
@@ -408,8 +427,9 @@ export function generateQRMatrix(text) {
   // Type 4 L handles up to 78 chars, M handles up to 62 chars
   const len = text.length;
   let typeNumber = 4;
-  if (len > 60) typeNumber = 6;
-  if (len > 100) typeNumber = 8;
+  if (len > 70) typeNumber = 6;
+  if (len > 120) typeNumber = 8;
+  if (len > 180) return null;
 
   try {
     const qr = new QRCodeModel(typeNumber, QRErrorCorrectLevel.L);
@@ -457,28 +477,29 @@ export function QRCodeView({ value, size = 160, color = '#322160', bgColor = '#f
   }
 
   const moduleCount = matrix.length;
-  const cellSize = 100 / moduleCount;
+  const quiet = 4;
+  const total = moduleCount + quiet * 2;
 
   return (
     <svg
-      viewBox="0 0 100 100"
+      viewBox={`0 0 ${total} ${total}`}
       width={size}
       height={size}
       className={className}
       style={{ display: 'block', background: bgColor, borderRadius: 4 }}
       shapeRendering="crispEdges"
     >
-      <rect width="100" height="100" fill={bgColor} />
+      <rect width={total} height={total} fill={bgColor} />
       {matrix.map((row, r) =>
         row.map((isDark, c) => {
           if (!isDark) return null;
           return (
             <rect
               key={`${r}-${c}`}
-              x={c * cellSize}
-              y={r * cellSize}
-              width={cellSize + 0.05}
-              height={cellSize + 0.05}
+              x={c + quiet}
+              y={r + quiet}
+              width={1.04}
+              height={1.04}
               fill={color}
             />
           );
