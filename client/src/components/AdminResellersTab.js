@@ -1,18 +1,37 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   createReseller,
   updateReseller,
   deleteReseller,
   uploadImage,
-  fetchResellerLoyaltyAdmin,
-  updateResellerRedemptionStatus,
   fetchResellerNetworkInfo,
+  fetchAdminOfferClaims,
+  redeemOfferClaimCode,
+  updateScanClaimSettingsApi,
+  fetchAdornNotifications,
+  markAdornNotificationReadApi,
+  fetchSpecialOffers,
+  createSpecialOfferApi,
+  updateSpecialOfferApi,
+  deleteSpecialOfferApi,
+  fetchEmailLogsApi,
+  sendTestEmailApi,
   imgUrl,
 } from '../api';
 import { QRCodeView } from '../utils/qr';
 
 const LOGO = 'https://adorn.ae/wp-content/uploads/2026/04/Adorn_Logo_Print_RGB-01.jpg';
 const LIVE_ORIGIN = 'https://adornconnect.com';
+
+const emptyOffer = {
+  spendAed: '100',
+  spendLabel: 'AED 100',
+  title: '',
+  badgeValue: '',
+  imageUrl: '',
+  sortOrder: '',
+  active: true,
+};
 
 const emptyReseller = {
   id: '',
@@ -27,6 +46,8 @@ const emptyReseller = {
   logo: '',
   tier: 'Authorized Reseller',
   status: 'Active',
+  portalUsername: '',
+  portalPassword: '',
 };
 
 const RESELLER_TIERS = [
@@ -86,8 +107,57 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
   const [copiedId, setCopiedId] = useState('');
   const qrCaptureRef = useRef(null);
 
-  const [loyaltyModal, setLoyaltyModal] = useState(null); // { reseller, customers, invoices, redemptions }
-  const [loadingLoyalty, setLoadingLoyalty] = useState(false);
+  // Scan & Claim Centralized Admin State
+  const [adminSection, setAdminSection] = useState('directory'); // 'directory' | 'tracking' | 'notifications' | 'settings'
+  const [claimsLoading, setClaimsLoading] = useState(false);
+  const [claimsReport, setClaimsReport] = useState({
+    claims: [],
+    summary: { total: 0, generated: 0, redeemed: 0, expired: 0, optedIn: 0, uniqueCustomersOptedIn: 0 },
+    perReseller: [],
+    offers: [],
+    settings: { expiryDays: 30, notifyEmail: 'sales@adorn.ae', notifyWebhookUrl: '' },
+    notificationsUnread: 0,
+  });
+  const [claimFilters, setClaimFilters] = useState({
+    resellerId: 'ALL',
+    status: 'ALL',
+    offerId: 'ALL',
+    marketingOptIn: 'ALL',
+    search: '',
+  });
+  const [notificationsList, setNotificationsList] = useState([]);
+  const [notifUnread, setNotifUnread] = useState(0);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [settingsForm, setSettingsForm] = useState({
+    expiryDays: 30,
+    notifyEmail: 'sales@adorn.ae',
+    notifyWebhookUrl: '',
+    smtpHost: '',
+    smtpPort: 465,
+    smtpSecure: true,
+    smtpUser: '',
+    smtpPass: '',
+    smtpPassConfigured: false,
+    fromName: 'ADORN',
+    fromEmail: 'sales@adorn.ae',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  // Email Logs & SMTP Test State
+  const [emailLogs, setEmailLogs] = useState([]);
+  const [emailLogsLoading, setEmailLogsLoading] = useState(false);
+  const [emailFilterRole, setEmailFilterRole] = useState('ALL');
+  const [testEmailTo, setTestEmailTo] = useState('sales@adorn.ae');
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+
+  // Special Offers CRUD State
+  const [offersList, setOffersList] = useState([]);
+  const [offersLoading, setOffersLoading] = useState(false);
+  const [showOfferModal, setShowOfferModal] = useState(false);
+  const [editingOfferId, setEditingOfferId] = useState('');
+  const [offerForm, setOfferForm] = useState({ ...emptyOffer });
+  const [savingOffer, setSavingOffer] = useState(false);
+  const [uploadingOfferImg, setUploadingOfferImg] = useState(false);
 
   const isLocalHost = getOriginIsLocal();
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : LIVE_ORIGIN;
@@ -105,6 +175,204 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
       })
       .catch(() => {});
   }, [isLocalHost]);
+
+  const loadClaimsReport = useCallback(async (nextFilters) => {
+    setClaimsLoading(true);
+    try {
+      const res = await fetchAdminOfferClaims(nextFilters);
+      if (res && res.ok) {
+        setClaimsReport(res);
+        setNotifUnread(Number(res.notificationsUnread || 0));
+        if (res.settings) {
+          setSettingsForm({
+            expiryDays: Number(res.settings.expiryDays) || 30,
+            notifyEmail: res.settings.notifyEmail || 'sales@adorn.ae',
+            notifyWebhookUrl: res.settings.notifyWebhookUrl || '',
+            smtpHost: res.settings.smtpHost || '',
+            smtpPort: Number(res.settings.smtpPort) || 465,
+            smtpSecure: res.settings.smtpSecure !== undefined ? Boolean(res.settings.smtpSecure) : true,
+            smtpUser: res.settings.smtpUser || '',
+            smtpPass: '',
+            smtpPassConfigured: Boolean(res.settings.smtpPassConfigured),
+            fromName: res.settings.fromName || 'ADORN',
+            fromEmail: res.settings.fromEmail || 'sales@adorn.ae',
+          });
+          setTestEmailTo((prev) => prev || res.settings.notifyEmail || 'sales@adorn.ae');
+        }
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to load Scan & Claim tracking', 'error');
+    } finally {
+      setClaimsLoading(false);
+    }
+  }, [showToast]);
+
+  const loadNotifications = useCallback(async () => {
+    setNotifLoading(true);
+    try {
+      const res = await fetchAdornNotifications();
+      if (res && res.ok) {
+        setNotificationsList(res.notifications || []);
+        setNotifUnread(Number(res.unreadCount || 0));
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to load notifications', 'error');
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [showToast]);
+
+  const loadOffersList = useCallback(async () => {
+    setOffersLoading(true);
+    try {
+      const res = await fetchSpecialOffers(false);
+      if (res && res.ok) {
+        setOffersList(Array.isArray(res.offers) ? res.offers : []);
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to load special offers', 'error');
+    } finally {
+      setOffersLoading(false);
+    }
+  }, [showToast]);
+
+  const loadEmailLogs = useCallback(async (role = emailFilterRole) => {
+    setEmailLogsLoading(true);
+    try {
+      const res = await fetchEmailLogsApi({ role, limit: 150 });
+      if (res && res.ok) {
+        setEmailLogs(Array.isArray(res.logs) ? res.logs : []);
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to load email logs', 'error');
+    } finally {
+      setEmailLogsLoading(false);
+    }
+  }, [emailFilterRole, showToast]);
+
+  useEffect(() => {
+    loadClaimsReport(claimFilters);
+  }, [claimFilters, loadClaimsReport]);
+
+  useEffect(() => {
+    loadOffersList();
+  }, [loadOffersList]);
+
+  useEffect(() => {
+    if (adminSection === 'notifications') {
+      loadNotifications();
+    } else if (adminSection === 'emails') {
+      loadEmailLogs(emailFilterRole);
+    }
+  }, [adminSection, loadNotifications, loadEmailLogs, emailFilterRole]);
+
+  const openNewOffer = () => {
+    const nextOrder = offersList.reduce((m, o) => Math.max(m, Number(o.sortOrder) || 0), 0) + 1;
+    setEditingOfferId('');
+    setOfferForm({ ...emptyOffer, sortOrder: String(nextOrder) });
+    setShowOfferModal(true);
+  };
+
+  const openEditOffer = (o) => {
+    setEditingOfferId(o.id);
+    setOfferForm({
+      spendAed: o.spendAed !== undefined ? String(o.spendAed) : '0',
+      spendLabel: o.spendLabel || '',
+      title: o.title || '',
+      badgeValue: o.badgeValue || '',
+      imageUrl: o.imageUrl || '',
+      sortOrder: o.sortOrder !== undefined ? String(o.sortOrder) : '1',
+      active: o.active !== false,
+    });
+    setShowOfferModal(true);
+  };
+
+  const handleOfferImgUpload = async (file) => {
+    if (!file) return;
+    setUploadingOfferImg(true);
+    try {
+      const res = await uploadImage(file);
+      if (res && res.url) {
+        setOfferForm((prev) => ({ ...prev, imageUrl: res.url }));
+        showToast('Offer product image uploaded');
+      }
+    } catch (err) {
+      showToast(err.message || 'Image upload failed', 'error');
+    } finally {
+      setUploadingOfferImg(false);
+    }
+  };
+
+  const handleSaveOffer = async (e) => {
+    e.preventDefault();
+    if (!offerForm.title.trim()) {
+      showToast('Offer title / description is required', 'error');
+      return;
+    }
+    setSavingOffer(true);
+    try {
+      const payload = {
+        spendAed: Number(offerForm.spendAed) || 0,
+        spendLabel: offerForm.spendLabel.trim() || `AED ${(Number(offerForm.spendAed) || 0).toLocaleString('en-US')}`,
+        title: offerForm.title.trim(),
+        badgeValue: offerForm.badgeValue.trim(),
+        imageUrl: offerForm.imageUrl.trim(),
+        sortOrder: Number(offerForm.sortOrder) || 1,
+        active: Boolean(offerForm.active),
+      };
+      if (editingOfferId) {
+        await updateSpecialOfferApi(editingOfferId, payload);
+        showToast('Special offer updated');
+      } else {
+        await createSpecialOfferApi(payload);
+        showToast('Special offer added');
+      }
+      setShowOfferModal(false);
+      await loadOffersList();
+      await loadClaimsReport(claimFilters);
+    } catch (err) {
+      showToast(err.message || 'Failed to save special offer', 'error');
+    } finally {
+      setSavingOffer(false);
+    }
+  };
+
+  const handleToggleOfferActive = async (o) => {
+    try {
+      await updateSpecialOfferApi(o.id, { active: o.active === false });
+      showToast(o.active === false ? 'Offer activated' : 'Offer hidden');
+      await loadOffersList();
+    } catch (err) {
+      showToast(err.message || 'Could not update offer status', 'error');
+    }
+  };
+
+  const handleDeleteOffer = async (o) => {
+    if (!window.confirm(`Delete special offer "${o.spendLabel} — ${o.title}"?`)) return;
+    try {
+      await deleteSpecialOfferApi(o.id);
+      showToast('Special offer deleted');
+      await loadOffersList();
+    } catch (err) {
+      showToast(err.message || 'Failed to delete special offer', 'error');
+    }
+  };
+
+  const handleMoveOffer = async (index, dir) => {
+    const swapIdx = index + dir;
+    if (swapIdx < 0 || swapIdx >= offersList.length) return;
+    const current = offersList[index];
+    const target = offersList[swapIdx];
+    try {
+      await Promise.all([
+        updateSpecialOfferApi(current.id, { sortOrder: Number(target.sortOrder) || (swapIdx + 1) }),
+        updateSpecialOfferApi(target.id, { sortOrder: Number(current.sortOrder) || (index + 1) }),
+      ]);
+      await loadOffersList();
+    } catch (err) {
+      showToast(err.message || 'Reorder failed', 'error');
+    }
+  };
 
   const filtered = resellers.filter((r) => {
     const matchStatus = filterStatus === 'all' || (r.status || 'Active').toLowerCase() === filterStatus;
@@ -130,9 +398,25 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
   };
 
   const openEdit = (r) => {
-    setForm({ ...emptyReseller, ...r });
+    setForm({ ...emptyReseller, ...r, portalPassword: '' });
     setEditingId(r.id || r.code);
     setShowModal(true);
+  };
+
+  const generatePortalCreds = () => {
+    const slug = String(form.name || form.code || 'reseller')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .slice(0, 12) || 'reseller';
+    const suggestedUser = form.portalUsername || `${slug}${form.code ? '-' + String(form.code).toLowerCase().replace(/[^a-z0-9]/g, '') : ''}`;
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let tail = '';
+    for (let i = 0; i < 6; i++) tail += chars[Math.floor(Math.random() * chars.length)];
+    setForm((prev) => ({
+      ...prev,
+      portalUsername: suggestedUser,
+      portalPassword: `RSL-${tail}`,
+    }));
   };
 
   const handleLogoUpload = async (file) => {
@@ -175,7 +459,11 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
         logo: form.logo.trim(),
         tier: form.tier || 'Authorized Reseller',
         status: form.status === 'Inactive' ? 'Inactive' : 'Active',
+        portalUsername: (form.portalUsername || '').trim().toLowerCase().replace(/\s+/g, ''),
       };
+      if ((form.portalPassword || '').trim()) {
+        payload.portalPassword = form.portalPassword.trim();
+      }
 
       if (editingId) {
         await updateReseller(editingId, payload);
@@ -221,45 +509,116 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
     }
   };
 
-  const openLoyaltyModal = async (r) => {
-    setLoyaltyModal({ reseller: r, customers: [], invoices: [], redemptions: [] });
-    setLoadingLoyalty(true);
+  const openResellerTracking = (r) => {
+    const code = r.code || r.id;
+    setClaimFilters((prev) => ({ ...prev, resellerId: code }));
+    setAdminSection('tracking');
+  };
+
+  const handleMarkClaimRedeemedAdmin = async (claim) => {
+    if (!claim || claim.effectiveStatus !== 'Generated') return;
+    if (!window.confirm(`Mark code ${claim.code} as REDEEMED for ${claim.resellerName}?`)) return;
     try {
-      const res = await fetchResellerLoyaltyAdmin(r.code || r.id);
-      if (res && res.ok) {
-        setLoyaltyModal({
-          reseller: res.reseller || r,
-          customers: res.customers || [],
-          invoices: res.invoices || [],
-          redemptions: res.redemptions || [],
-        });
-      }
+      await redeemOfferClaimCode({
+        code: claim.code,
+        resellerId: claim.resellerId,
+        redeemedBy: 'ADORN Admin',
+      });
+      showToast(`Code ${claim.code} marked Redeemed`);
+      await loadClaimsReport(claimFilters);
     } catch (err) {
-      showToast(err.message || 'Failed to load reseller loyalty data', 'error');
-    } finally {
-      setLoadingLoyalty(false);
+      showToast(err.message || 'Could not update claim status', 'error');
     }
   };
 
-  const toggleRedemptionUsed = async (rdm) => {
-    if (!loyaltyModal?.reseller) return;
-    const nextStatus = rdm.status === 'Redeemed at Store' ? 'Active Voucher' : 'Redeemed at Store';
+  const handleSaveScanClaimSettings = async (e) => {
+    e.preventDefault();
+    setSavingSettings(true);
     try {
-      const res = await updateResellerRedemptionStatus(
-        loyaltyModal.reseller.code || loyaltyModal.reseller.id,
-        rdm.id,
-        nextStatus
-      );
-      if (res && res.redemption) {
-        setLoyaltyModal((prev) => ({
-          ...prev,
-          redemptions: prev.redemptions.map((x) => (x.id === rdm.id ? res.redemption : x)),
-        }));
-        showToast(`Voucher ${rdm.voucherCode} marked as ${nextStatus}`);
+      const res = await updateScanClaimSettingsApi(settingsForm);
+      if (res && res.ok) {
+        showToast(`Settings saved (Expiry: ${res.settings.expiryDays} days${res.settings.smtpHost ? ' • SMTP configured' : ''})`);
+        await loadClaimsReport(claimFilters);
       }
     } catch (err) {
-      showToast(err.message || 'Failed to update voucher status', 'error');
+      showToast(err.message || 'Failed to save settings', 'error');
+    } finally {
+      setSavingSettings(false);
     }
+  };
+
+  const handleSendTestEmail = async () => {
+    setSendingTestEmail(true);
+    try {
+      const res = await sendTestEmailApi(testEmailTo || settingsForm.notifyEmail);
+      if (res && res.ok) {
+        showToast(`Test email sent cleanly to ${testEmailTo || settingsForm.notifyEmail}!`);
+      }
+    } catch (err) {
+      showToast(err.message || 'Test email failed — verify SMTP credentials and save first', 'error');
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
+
+  const handleMarkNotifRead = async (id) => {
+    try {
+      const res = await markAdornNotificationReadApi(id);
+      if (res && res.ok) {
+        setNotifUnread(Number(res.unreadCount || 0));
+        await loadNotifications();
+      }
+    } catch (err) {
+      showToast(err.message || 'Failed to update notification', 'error');
+    }
+  };
+
+  const exportClaimsCsv = () => {
+    const rows = claimsReport.claims || [];
+    const headers = [
+      'Reseller Name',
+      'Reseller ID',
+      'Customer Name',
+      'Email',
+      'WhatsApp / Mobile',
+      'Selected Offer',
+      'Redemption Code',
+      'Marketing Opt-In',
+      'Generated Date',
+      'Expiry Date',
+      'Status',
+      'Redemption Date',
+      'Redeemed By',
+    ];
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [
+      headers.map(esc).join(','),
+      ...rows.map((c) => [
+        c.resellerName,
+        c.resellerId,
+        c.customerName,
+        c.customerEmail,
+        c.customerMobile,
+        `${c.spendLabel} - ${c.offerTitle}`,
+        c.code,
+        c.marketingOptIn ? 'Yes (Opted In)' : (c.marketingUnsubscribedAt ? 'Unsubscribed' : 'No'),
+        c.generatedAt || '',
+        c.expiresAt || '',
+        c.effectiveStatus,
+        c.redeemedAt || '',
+        c.redeemedBy || '',
+      ].map(esc).join(',')),
+    ];
+    const blob = new Blob([csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ADORN-Scan-Claim-Report-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Exported ${rows.length} redemption record(s) to CSV`);
   };
 
   const copyLink = async (r) => {
@@ -382,7 +741,7 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
     </div>
     <div><span class="badge">${escapeHtml(r.tier || 'Authorized Reseller')}</span></div>
     <h1>${escapeHtml(r.name)}</h1>
-    <div class="code">Scan QR for Scan-to-Win Offers &bull; ID: ${escapeHtml(r.code || r.id)}</div>
+    <div class="code">Scan QR for Scan &amp; Claim Offers &bull; ID: ${escapeHtml(r.code || r.id)}</div>
     <div class="qr">${qrMarkup}</div>
     <div class="details">
       ${r.contactPerson ? `<div><strong>Contact Person:</strong> ${escapeHtml(r.contactPerson)}</div>` : ''}
@@ -403,16 +762,94 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
     <div className="tab-content">
       <div className="tab-header">
         <div>
-          <h2 className="tab-title" style={{ marginBottom: 4 }}>Authorized Resellers &amp; QR Codes</h2>
+          <h2 className="tab-title" style={{ marginBottom: 4 }}>Resellers &amp; Scan &amp; Claim Management</h2>
           <p style={{ margin: 0, fontSize: '.84rem', color: 'var(--gray-500)' }}>
-            Manage ADORN resellers with logo, contact details, email, mobile number, address, QR code, and Scan-to-Win customer loyalty.
+            Manage authorized resellers, QR codes, redemption tracking, marketing opt-ins, ADORN notifications, and code expiry rules.
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={openNew}>
-          <i className="fas fa-plus"></i> Add Reseller
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <a
+            href="/reseller-login"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-outline"
+            style={{ textDecoration: 'none', fontSize: '.82rem' }}
+          >
+            <i className="fas fa-key"></i> Reseller Portal Login
+          </a>
+          <button type="button" className="btn btn-primary" onClick={openNew}>
+            <i className="fas fa-plus"></i> Add Reseller
+          </button>
+        </div>
+      </div>
+
+      {/* Section Switcher Bar */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18, paddingBottom: 12, borderBottom: '1px solid var(--gray-200)' }}>
+        <button
+          type="button"
+          className={`btn ${adminSection === 'directory' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ padding: '7px 14px', fontSize: '.82rem' }}
+          onClick={() => setAdminSection('directory')}
+        >
+          <i className="fas fa-store"></i> Reseller Directory ({resellers.length})
+        </button>
+        <button
+          type="button"
+          className={`btn ${adminSection === 'tracking' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ padding: '7px 14px', fontSize: '.82rem' }}
+          onClick={() => setAdminSection('tracking')}
+        >
+          <i className="fas fa-ticket-alt"></i> Redemption Tracking ({claimsReport.summary?.total || 0})
+        </button>
+        <button
+          type="button"
+          className={`btn ${adminSection === 'offers' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ padding: '7px 14px', fontSize: '.82rem' }}
+          onClick={() => setAdminSection('offers')}
+        >
+          <i className="fas fa-gift"></i> Special Offers ({offersList.length})
+        </button>
+        <button
+          type="button"
+          className={`btn ${adminSection === 'notifications' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ padding: '7px 14px', fontSize: '.82rem' }}
+          onClick={() => setAdminSection('notifications')}
+        >
+          <i className="fas fa-bell"></i> ADORN Notifications{' '}
+          {notifUnread > 0 && (
+            <span style={{
+              marginLeft: 4,
+              padding: '1px 7px',
+              borderRadius: 999,
+              background: adminSection === 'notifications' ? '#fde047' : '#dc2626',
+              color: adminSection === 'notifications' ? '#1e1b4b' : '#fff',
+              fontSize: '.72rem',
+              fontWeight: 800,
+            }}>
+              {notifUnread}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className={`btn ${adminSection === 'emails' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ padding: '7px 14px', fontSize: '.82rem' }}
+          onClick={() => setAdminSection('emails')}
+        >
+          <i className="fas fa-envelope"></i> Email Logs
+        </button>
+        <button
+          type="button"
+          className={`btn ${adminSection === 'settings' ? 'btn-primary' : 'btn-outline'}`}
+          style={{ padding: '7px 14px', fontSize: '.82rem' }}
+          onClick={() => setAdminSection('settings')}
+        >
+          <i className="fas fa-cog"></i> Expiry &amp; SMTP Settings ({claimsReport.settings?.expiryDays || 30}d)
         </button>
       </div>
 
+      {adminSection === 'directory' && (
+        <>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: 18 }}>
         <input
           type="search"
@@ -462,6 +899,17 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
                     <code style={{ color: 'var(--purple)', fontWeight: 700 }}>{r.code || r.id}</code>
                     <div style={{ fontSize: '.68rem', color: 'var(--gray-500)', marginTop: 3 }}>
                       {r.tier || 'Authorized Reseller'}
+                    </div>
+                    <div style={{ marginTop: 4 }}>
+                      {r.hasPortalLogin ? (
+                        <span style={{ fontSize: '.68rem', fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#ede9fe', color: '#4c1d95' }}>
+                          <i className="fas fa-key" style={{ marginRight: 3 }}></i> @{r.portalUsername}
+                        </span>
+                      ) : (
+                        <span style={{ fontSize: '.68rem', color: '#b45309', fontWeight: 600 }}>
+                          No portal login
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td>
@@ -564,12 +1012,22 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
                     <button
                       type="button"
                       className="btn-sm"
-                      title="View Customers, Invoices & Loyalty Points"
-                      onClick={() => openLoyaltyModal(r)}
+                      title="Track Redemption Codes & Marketing Opt-Ins"
+                      onClick={() => openResellerTracking(r)}
                       style={{ color: '#059669' }}
                     >
-                      <i className="fas fa-award"></i>
+                      <i className="fas fa-ticket-alt"></i>
                     </button>
+                    <a
+                      href="/reseller-login"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn-sm"
+                      title="Open Reseller Login Portal"
+                      style={{ color: '#0284c7' }}
+                    >
+                      <i className="fas fa-shield-alt"></i>
+                    </a>
                     <button
                       type="button"
                       className="btn-sm"
@@ -584,7 +1042,7 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn-sm"
-                      title="Open Scan-to-Win Wizard"
+                      title="Open Scan & Claim Wizard"
                     >
                       <i className="fas fa-external-link-alt"></i>
                     </a>
@@ -626,6 +1084,755 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
           </tbody>
         </table>
       </div>
+        </>
+      )}
+
+      {/* REDEMPTION TRACKING DASHBOARD */}
+      {adminSection === 'tracking' && (
+        <div style={{ display: 'grid', gap: 18 }}>
+          {/* Summary KPI Cards */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+            {[
+              { label: 'Total Codes Generated', val: claimsReport.summary?.total || 0, color: '#4c1d95', bg: '#f5f3ff' },
+              { label: 'Active (Generated)', val: claimsReport.summary?.generated || 0, color: '#047857', bg: '#ecfdf5' },
+              { label: 'Total Redeemed', val: claimsReport.summary?.redeemed || 0, color: '#1d4ed8', bg: '#eff6ff' },
+              { label: 'Expired Codes', val: claimsReport.summary?.expired || 0, color: '#b91c1c', bg: '#fef2f2' },
+              { label: 'Marketing Opt-Ins', val: claimsReport.summary?.optedIn || 0, color: '#7c2d12', bg: '#fff7ed' },
+            ].map((kpi) => (
+              <div
+                key={kpi.label}
+                style={{
+                  background: kpi.bg,
+                  border: '1px solid var(--gray-200)',
+                  borderRadius: 12,
+                  padding: '14px 16px',
+                }}
+              >
+                <div style={{ fontSize: '.72rem', fontWeight: 700, color: 'var(--gray-600)', textTransform: 'uppercase' }}>
+                  {kpi.label}
+                </div>
+                <div style={{ fontSize: '1.55rem', fontWeight: 900, color: kpi.color, marginTop: 4 }}>
+                  {kpi.val}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Per-Reseller Totals Breakdown */}
+          {(claimsReport.perReseller || []).length > 0 && (
+            <div style={{ background: '#f8fafc', border: '1px solid var(--gray-200)', borderRadius: 12, padding: '14px 16px' }}>
+              <strong style={{ display: 'block', fontSize: '.82rem', color: 'var(--gray-700)', marginBottom: 10 }}>
+                Summary Per Reseller Store
+              </strong>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {claimsReport.perReseller.map((pr) => (
+                  <button
+                    key={pr.resellerId}
+                    type="button"
+                    onClick={() => setClaimFilters((prev) => ({
+                      ...prev,
+                      resellerId: prev.resellerId === pr.resellerId ? 'ALL' : pr.resellerId,
+                    }))}
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      border: claimFilters.resellerId === pr.resellerId ? '2px solid var(--purple)' : '1px solid var(--gray-200)',
+                      background: '#fff',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      fontSize: '.76rem',
+                    }}
+                  >
+                    <strong style={{ display: 'block', color: 'var(--gray-900)' }}>{pr.resellerName} ({pr.resellerId})</strong>
+                    <span style={{ color: 'var(--gray-600)' }}>
+                      {pr.total} Total &bull; {pr.generated} Active &bull; {pr.redeemed} Redeemed &bull; {pr.optedIn} Opt-In
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Filters + CSV Export */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+            <input
+              type="search"
+              value={claimFilters.search}
+              onChange={(e) => setClaimFilters((p) => ({ ...p, search: e.target.value }))}
+              placeholder="Search customer, email, mobile, or code..."
+              style={{ flex: '1 1 220px', padding: '8px 12px', border: '1px solid var(--gray-200)', borderRadius: 8, fontSize: '.84rem' }}
+            />
+            <select
+              value={claimFilters.resellerId}
+              onChange={(e) => setClaimFilters((p) => ({ ...p, resellerId: e.target.value }))}
+              style={{ padding: '8px 10px', border: '1px solid var(--gray-200)', borderRadius: 8, fontSize: '.84rem' }}
+            >
+              <option value="ALL">All Resellers</option>
+              {resellers.map((r) => (
+                <option key={r.code || r.id} value={r.code || r.id}>{r.name} ({r.code || r.id})</option>
+              ))}
+            </select>
+            <select
+              value={claimFilters.offerId}
+              onChange={(e) => setClaimFilters((p) => ({ ...p, offerId: e.target.value }))}
+              style={{ padding: '8px 10px', border: '1px solid var(--gray-200)', borderRadius: 8, fontSize: '.84rem' }}
+            >
+              <option value="ALL">All Offers</option>
+              {(claimsReport.offers || []).map((o) => (
+                <option key={o.id} value={o.id}>{o.spendLabel} — {o.title}</option>
+              ))}
+            </select>
+            <select
+              value={claimFilters.status}
+              onChange={(e) => setClaimFilters((p) => ({ ...p, status: e.target.value }))}
+              style={{ padding: '8px 10px', border: '1px solid var(--gray-200)', borderRadius: 8, fontSize: '.84rem' }}
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="Generated">Generated (Active)</option>
+              <option value="Redeemed">Redeemed</option>
+              <option value="Expired">Expired</option>
+            </select>
+            <select
+              value={claimFilters.marketingOptIn}
+              onChange={(e) => setClaimFilters((p) => ({ ...p, marketingOptIn: e.target.value }))}
+              style={{ padding: '8px 10px', border: '1px solid var(--gray-200)', borderRadius: 8, fontSize: '.84rem' }}
+            >
+              <option value="ALL">All Marketing Consent</option>
+              <option value="opted_in">Opted In (Future Updates)</option>
+              <option value="unsubscribed">Unsubscribed</option>
+              <option value="not_opted_in">Not Opted In</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ padding: '8px 14px', fontSize: '.82rem' }}
+              onClick={exportClaimsCsv}
+            >
+              <i className="fas fa-file-csv"></i> Export CSV
+            </button>
+          </div>
+
+          <div className="table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Reseller Store</th>
+                  <th scope="col">Customer &amp; Contact</th>
+                  <th scope="col">Selected Offer</th>
+                  <th scope="col">Redemption Code</th>
+                  <th scope="col">Marketing Opt-In</th>
+                  <th scope="col">Generated / Expiry</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Redemption Date</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {claimsLoading ? (
+                  <tr>
+                    <td colSpan="9" style={{ textAlign: 'center', padding: 28, color: 'var(--gray-500)' }}>
+                      Loading Scan &amp; Claim records...
+                    </td>
+                  </tr>
+                ) : (claimsReport.claims || []).length === 0 ? (
+                  <tr>
+                    <td colSpan="9" style={{ textAlign: 'center', padding: 32, color: 'var(--gray-400)' }}>
+                      No redemption records match your current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  (claimsReport.claims || []).map((cl) => (
+                    <tr key={cl.id}>
+                      <td>
+                        <strong>{cl.resellerName}</strong>
+                        <div style={{ fontSize: '.72rem', color: 'var(--purple)', fontWeight: 700 }}>{cl.resellerId}</div>
+                      </td>
+                      <td style={{ fontSize: '.78rem', lineHeight: 1.45 }}>
+                        <strong>{cl.customerName}</strong>
+                        <div>{cl.customerEmail}</div>
+                        <div style={{ color: '#059669', fontWeight: 600 }}>{cl.customerMobile}</div>
+                      </td>
+                      <td style={{ fontSize: '.78rem' }}>
+                        <strong>{cl.spendLabel}</strong>
+                        <div style={{ color: 'var(--gray-600)' }}>{cl.offerTitle}</div>
+                      </td>
+                      <td>
+                        <code style={{ color: 'var(--purple)', fontWeight: 800, fontSize: '.84rem' }}>{cl.code}</code>
+                      </td>
+                      <td>
+                        {cl.marketingOptIn ? (
+                          <span style={{ padding: '3px 9px', borderRadius: 999, background: '#dcfce7', color: '#166534', fontSize: '.72rem', fontWeight: 700 }}>
+                            Opted In
+                          </span>
+                        ) : cl.marketingUnsubscribedAt ? (
+                          <span style={{ padding: '3px 9px', borderRadius: 999, background: '#fef3c7', color: '#92400e', fontSize: '.72rem', fontWeight: 700 }}>
+                            Unsubscribed
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '.74rem', color: 'var(--gray-500)' }}>No</span>
+                        )}
+                      </td>
+                      <td style={{ fontSize: '.75rem', lineHeight: 1.45 }}>
+                        <div>Gen: {cl.generatedAt ? new Date(cl.generatedAt).toLocaleDateString() : '—'}</div>
+                        <div style={{ color: 'var(--gray-500)' }}>Exp: {cl.expiresAt ? new Date(cl.expiresAt).toLocaleDateString() : '—'}</div>
+                      </td>
+                      <td>
+                        <span
+                          style={{
+                            padding: '4px 10px',
+                            borderRadius: 999,
+                            fontSize: '.72rem',
+                            fontWeight: 800,
+                            background:
+                              cl.effectiveStatus === 'Redeemed'
+                                ? '#dbeafe'
+                                : cl.effectiveStatus === 'Expired'
+                                ? '#fee2e2'
+                                : '#dcfce7',
+                            color:
+                              cl.effectiveStatus === 'Redeemed'
+                                ? '#1e40af'
+                                : cl.effectiveStatus === 'Expired'
+                                ? '#991b1b'
+                                : '#166534',
+                          }}
+                        >
+                          {cl.effectiveStatus}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '.76rem' }}>
+                        {cl.redeemedAt ? new Date(cl.redeemedAt).toLocaleString() : '—'}
+                      </td>
+                      <td>
+                        {cl.effectiveStatus === 'Generated' ? (
+                          <button
+                            type="button"
+                            className="btn-sm"
+                            onClick={() => handleMarkClaimRedeemedAdmin(cl)}
+                            style={{ background: '#4c1d95', color: '#fff', fontWeight: 700, padding: '4px 10px' }}
+                          >
+                            Mark Redeemed
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '.74rem', color: 'var(--gray-400)' }}>Locked</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ADORN NOTIFICATIONS FEED */}
+      {adminSection === 'notifications' && (
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <p style={{ margin: 0, fontSize: '.84rem', color: 'var(--gray-600)' }}>
+              Automatic internal alerts generated each time a customer generates an offer redemption code.
+            </p>
+            {notifUnread > 0 && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '6px 14px', fontSize: '.8rem' }}
+                onClick={() => handleMarkNotifRead('all')}
+              >
+                <i className="fas fa-check-double"></i> Mark All as Read
+              </button>
+            )}
+          </div>
+
+          {notifLoading ? (
+            <p style={{ color: 'var(--gray-500)' }}>Loading ADORN notifications...</p>
+          ) : notificationsList.length === 0 ? (
+            <div style={{ padding: 32, textAlign: 'center', background: '#f8fafc', borderRadius: 12, color: 'var(--gray-500)' }}>
+              No customer offer notifications yet. Notifications appear here automatically whenever a redemption code is generated.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 10 }}>
+              {notificationsList.map((ntf) => (
+                <div
+                  key={ntf.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    flexWrap: 'wrap',
+                    gap: 12,
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    border: ntf.read ? '1px solid var(--gray-200)' : '2px solid #7c3aed',
+                    background: ntf.read ? '#fff' : '#faf5ff',
+                  }}
+                >
+                  <div style={{ display: 'grid', gap: 4, fontSize: '.82rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <code style={{ color: 'var(--purple)', fontWeight: 800 }}>{ntf.redemptionCode}</code>
+                      <strong>{ntf.resellerName} ({ntf.resellerId})</strong>
+                      {!ntf.read && (
+                        <span style={{ padding: '2px 8px', borderRadius: 999, background: '#7c3aed', color: '#fff', fontSize: '.68rem', fontWeight: 800 }}>
+                          NEW
+                        </span>
+                      )}
+                    </div>
+                    <div>
+                      <strong>Offer:</strong> {ntf.selectedOffer}
+                    </div>
+                    <div style={{ color: 'var(--gray-700)' }}>
+                      <strong>Customer:</strong> {ntf.customerName} &bull; <strong>Email:</strong> {ntf.customerEmail} &bull;{' '}
+                      <strong>WhatsApp:</strong> {ntf.customerMobile}
+                    </div>
+                    <div style={{ fontSize: '.74rem', color: 'var(--gray-500)' }}>
+                      Generated: {ntf.createdAt ? new Date(ntf.createdAt).toLocaleString() : '—'} &bull;{' '}
+                      Marketing Consent: {ntf.marketingConsent ? 'Opted In' : 'No'}
+                    </div>
+                  </div>
+                  {!ntf.read && (
+                    <button
+                      type="button"
+                      className="btn-sm"
+                      onClick={() => handleMarkNotifRead(ntf.id)}
+                      style={{ background: '#ede9fe', color: '#4c1d95', fontWeight: 700, padding: '5px 12px' }}
+                    >
+                      Mark Read
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* EMAIL NOTIFICATION LOGS */}
+      {adminSection === 'emails' && (
+        <div style={{ display: 'grid', gap: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: 'var(--gray-900)' }}>
+                Email Notification Delivery Logs (Customer, Reseller &amp; ADORN)
+              </h3>
+              <p style={{ margin: 0, fontSize: '.82rem', color: 'var(--gray-500)' }}>
+                Tracks every automated email triggered on offer claims, redemptions, reseller updates, and marketing preferences.
+                {!settingsForm.smtpHost && (
+                  <strong style={{ color: '#b45309', marginLeft: 6 }}>
+                    Configure SMTP credentials under &ldquo;Expiry &amp; SMTP Settings&rdquo; to send live emails.
+                  </strong>
+                )}
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <select
+                value={emailFilterRole}
+                onChange={(e) => setEmailFilterRole(e.target.value)}
+                style={{ padding: '7px 10px', border: '1px solid var(--gray-200)', borderRadius: 8, fontSize: '.82rem' }}
+              >
+                <option value="ALL">All Recipients</option>
+                <option value="Customer">Customer Emails</option>
+                <option value="Reseller">Reseller Emails</option>
+                <option value="ADORN">ADORN Internal Emails</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ padding: '7px 14px', fontSize: '.82rem' }}
+                onClick={() => loadEmailLogs(emailFilterRole)}
+              >
+                <i className="fas fa-sync-alt"></i> Refresh
+              </button>
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Recipient Role</th>
+                  <th scope="col">Reseller Store</th>
+                  <th scope="col">To Email</th>
+                  <th scope="col">Subject</th>
+                  <th scope="col">Delivery Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emailLogsLoading ? (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: 26, color: 'var(--gray-500)' }}>
+                      Loading email logs...
+                    </td>
+                  </tr>
+                ) : emailLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: 30, color: 'var(--gray-400)' }}>
+                      No email notification events logged yet. Emails are triggered on every offer claim, redemption, reseller update, and consent change.
+                    </td>
+                  </tr>
+                ) : (
+                  emailLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td style={{ fontSize: '.74rem', whiteSpace: 'nowrap' }}>
+                        {log.createdAt ? new Date(log.createdAt).toLocaleString() : '—'}
+                      </td>
+                      <td style={{ fontSize: '.78rem', fontWeight: 700 }}>{log.action}</td>
+                      <td>
+                        <span style={{
+                          padding: '3px 8px',
+                          borderRadius: 999,
+                          fontSize: '.72rem',
+                          fontWeight: 800,
+                          background: log.recipientRole === 'Customer' ? '#dbeafe' : log.recipientRole === 'Reseller' ? '#ede9fe' : '#fef3c7',
+                          color: log.recipientRole === 'Customer' ? '#1e40af' : log.recipientRole === 'Reseller' ? '#4c1d95' : '#92400e',
+                        }}>
+                          {log.recipientRole}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '.76rem' }}>
+                        {log.resellerName ? `${log.resellerName} (${log.resellerId})` : '—'}
+                      </td>
+                      <td style={{ fontSize: '.78rem' }}>{log.to}</td>
+                      <td style={{ fontSize: '.78rem', maxWidth: 260 }}>{log.subject}</td>
+                      <td>
+                        <span style={{
+                          padding: '3px 9px',
+                          borderRadius: 999,
+                          fontSize: '.72rem',
+                          fontWeight: 700,
+                          background: log.status === 'Sent' ? '#dcfce7' : log.status === 'Failed' ? '#fee2e2' : '#f1f5f9',
+                          color: log.status === 'Sent' ? '#166534' : log.status === 'Failed' ? '#991b1b' : '#475569',
+                        }}>
+                          {log.status}
+                        </span>
+                        {log.error && (
+                          <div style={{ fontSize: '.7rem', color: '#dc2626', marginTop: 3 }}>{log.error}</div>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* SCAN & CLAIM EXPIRY & SMTP SETTINGS */}
+      {adminSection === 'settings' && (
+        <form
+          onSubmit={handleSaveScanClaimSettings}
+          style={{
+            maxWidth: 680,
+            background: '#f8fafc',
+            border: '1px solid var(--gray-200)',
+            borderRadius: 14,
+            padding: 22,
+            display: 'grid',
+            gap: 14,
+          }}
+        >
+          <div>
+            <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: 'var(--gray-900)' }}>
+              Scan &amp; Claim Validity &amp; SMTP Email Configuration
+            </h3>
+            <p style={{ margin: 0, fontSize: '.82rem', color: 'var(--gray-500)' }}>
+              Configure code expiry duration and outgoing SMTP mail server to send automated emails to the Customer, the Particular Reseller, and ADORN on every action.
+            </p>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <label style={{ display: 'grid', gap: 5, fontSize: '.82rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+              Redemption Code Expiry (Days) *
+              <input
+                type="number"
+                min="1"
+                max="3650"
+                required
+                value={settingsForm.expiryDays}
+                onChange={(e) => setSettingsForm({ ...settingsForm, expiryDays: e.target.value })}
+                style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.88rem' }}
+              />
+            </label>
+
+            <label style={{ display: 'grid', gap: 5, fontSize: '.82rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+              ADORN Notification Recipient Email *
+              <input
+                type="email"
+                value={settingsForm.notifyEmail}
+                onChange={(e) => setSettingsForm({ ...settingsForm, notifyEmail: e.target.value })}
+                placeholder="sales@adorn.ae"
+                style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.88rem' }}
+              />
+            </label>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--gray-200)', paddingTop: 14, display: 'grid', gap: 12 }}>
+            <strong style={{ fontSize: '.88rem', color: '#4c1d95' }}>
+              <i className="fas fa-envelope" style={{ marginRight: 6 }}></i> Outgoing SMTP Server (Hostinger / Gmail / Microsoft 365)
+            </strong>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+              <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+                SMTP Host
+                <input
+                  value={settingsForm.smtpHost}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, smtpHost: e.target.value })}
+                  placeholder="e.g. smtp.hostinger.com or smtp.gmail.com"
+                  style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+                SMTP Port &amp; Security
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="number"
+                    value={settingsForm.smtpPort}
+                    onChange={(e) => setSettingsForm({ ...settingsForm, smtpPort: Number(e.target.value) || 465 })}
+                    style={{ width: 90, padding: '9px 10px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+                  />
+                  <select
+                    value={settingsForm.smtpSecure ? 'ssl' : 'starttls'}
+                    onChange={(e) => setSettingsForm({
+                      ...settingsForm,
+                      smtpSecure: e.target.value === 'ssl',
+                      smtpPort: e.target.value === 'ssl' ? 465 : 587,
+                    })}
+                    style={{ flex: 1, padding: '9px 10px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.84rem' }}
+                  >
+                    <option value="ssl">SSL/TLS (465)</option>
+                    <option value="starttls">STARTTLS (587)</option>
+                  </select>
+                </div>
+              </label>
+
+              <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+                SMTP Username (Email)
+                <input
+                  value={settingsForm.smtpUser}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, smtpUser: e.target.value })}
+                  placeholder="no-reply@adornconnect.com"
+                  autoComplete="off"
+                  style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+                SMTP Password / App Password
+                <input
+                  type="password"
+                  value={settingsForm.smtpPass}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, smtpPass: e.target.value })}
+                  placeholder={settingsForm.smtpPassConfigured ? 'Saved (leave blank to keep existing)' : 'Enter SMTP password'}
+                  autoComplete="new-password"
+                  style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+                Sender Display Name
+                <input
+                  value={settingsForm.fromName}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, fromName: e.target.value })}
+                  placeholder="ADORN"
+                  style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+                />
+              </label>
+
+              <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+                From Email Address
+                <input
+                  type="email"
+                  value={settingsForm.fromEmail}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, fromEmail: e.target.value })}
+                  placeholder="sales@adorn.ae"
+                  style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+                />
+              </label>
+            </div>
+          </div>
+
+          <label style={{ display: 'grid', gap: 5, fontSize: '.8rem', fontWeight: 700, color: 'var(--gray-700)' }}>
+            Optional Notification Webhook URL (Slack / Zapier / External Automation)
+            <input
+              type="url"
+              value={settingsForm.notifyWebhookUrl}
+              onChange={(e) => setSettingsForm({ ...settingsForm, notifyWebhookUrl: e.target.value })}
+              placeholder="https://hooks.example.com/..."
+              style={{ padding: '9px 12px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.86rem' }}
+            />
+          </label>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', paddingTop: 6 }}>
+            <button type="submit" className="btn btn-primary" disabled={savingSettings}>
+              {savingSettings ? 'Saving Settings...' : 'Save Settings'}
+            </button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginLeft: 'auto', flexWrap: 'wrap' }}>
+              <input
+                type="email"
+                value={testEmailTo}
+                onChange={(e) => setTestEmailTo(e.target.value)}
+                placeholder="Test email recipient"
+                style={{ padding: '8px 10px', border: '1px solid var(--gray-300)', borderRadius: 8, fontSize: '.82rem' }}
+              />
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={sendingTestEmail}
+                onClick={handleSendTestEmail}
+                style={{ padding: '8px 14px', fontSize: '.82rem' }}
+              >
+                <i className="fas fa-paper-plane"></i> {sendingTestEmail ? 'Sending...' : 'Send Test Email'}
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* SPECIAL OFFERS MANAGER */}
+      {adminSection === 'offers' && (
+        <div style={{ display: 'grid', gap: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <h3 style={{ margin: '0 0 4px', fontSize: '1.05rem', color: 'var(--gray-900)' }}>
+                Scan &amp; Claim Special Offers List
+              </h3>
+              <p style={{ margin: 0, fontSize: '.82rem', color: 'var(--gray-500)' }}>
+                Manage the purchase-value offers shown when customers scan any reseller QR code or visit the Customer Offer Portal.
+              </p>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={openNewOffer}>
+              <i className="fas fa-plus"></i> Add Special Offer
+            </button>
+          </div>
+
+          <div className="table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th scope="col">Order</th>
+                  <th scope="col">Spend Threshold</th>
+                  <th scope="col">Offer Title &amp; Details</th>
+                  <th scope="col">Badge / Value</th>
+                  <th scope="col">Product Image</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="actions-col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {offersLoading ? (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: 26, color: 'var(--gray-500)' }}>
+                      Loading special offers...
+                    </td>
+                  </tr>
+                ) : offersList.length === 0 ? (
+                  <tr>
+                    <td colSpan="7" style={{ textAlign: 'center', padding: 30, color: 'var(--gray-400)' }}>
+                      No special offers configured yet. Click &ldquo;Add Special Offer&rdquo; to create your first offer.
+                    </td>
+                  </tr>
+                ) : (
+                  offersList.map((o, idx) => (
+                    <tr key={o.id}>
+                      <td>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <strong style={{ minWidth: 20 }}>#{o.sortOrder || idx + 1}</strong>
+                          <button
+                            type="button"
+                            className="btn-sm"
+                            disabled={idx === 0}
+                            onClick={() => handleMoveOffer(idx, -1)}
+                            title="Move Up"
+                            style={{ padding: '2px 6px', fontSize: '.7rem' }}
+                          >
+                            <i className="fas fa-arrow-up"></i>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-sm"
+                            disabled={idx === offersList.length - 1}
+                            onClick={() => handleMoveOffer(idx, 1)}
+                            title="Move Down"
+                            style={{ padding: '2px 6px', fontSize: '.7rem' }}
+                          >
+                            <i className="fas fa-arrow-down"></i>
+                          </button>
+                        </div>
+                      </td>
+                      <td>
+                        <strong style={{ color: 'var(--purple)' }}>{o.spendLabel}</strong>
+                        <div style={{ fontSize: '.72rem', color: 'var(--gray-500)' }}>
+                          Numeric: {o.spendAed ?? 0} AED
+                        </div>
+                      </td>
+                      <td>
+                        <strong>{o.title}</strong>
+                      </td>
+                      <td style={{ fontSize: '.78rem' }}>
+                        {o.badgeValue ? (
+                          <span style={{ padding: '3px 8px', borderRadius: 6, background: '#ede9fe', color: '#4c1d95', fontWeight: 700 }}>
+                            {o.badgeValue}
+                          </span>
+                        ) : (
+                          <span style={{ color: 'var(--gray-400)' }}>—</span>
+                        )}
+                      </td>
+                      <td>
+                        {o.imageUrl ? (
+                          <img
+                            src={imgUrl(o.imageUrl)}
+                            alt={o.title}
+                            style={{ maxHeight: 42, maxWidth: 92, objectFit: 'contain', borderRadius: 6, border: '1px solid var(--gray-200)', background: '#fff', padding: 3 }}
+                          />
+                        ) : (
+                          <span style={{ fontSize: '.74rem', color: 'var(--gray-400)' }}>No image</span>
+                        )}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn-sm"
+                          onClick={() => handleToggleOfferActive(o)}
+                          style={{
+                            background: o.active === false ? '#fee2e2' : '#dcfce7',
+                            color: o.active === false ? '#991b1b' : '#166534',
+                            border: 'none',
+                            fontWeight: 700,
+                            padding: '4px 10px',
+                          }}
+                        >
+                          {o.active === false ? 'Hidden' : 'Active'}
+                        </button>
+                      </td>
+                      <td className="actions-col">
+                        <button
+                          type="button"
+                          className="btn-sm edit"
+                          title="Edit Special Offer"
+                          onClick={() => openEditOffer(o)}
+                        >
+                          <i className="fas fa-pen"></i>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-sm delete"
+                          title="Delete Special Offer"
+                          onClick={() => handleDeleteOffer(o)}
+                        >
+                          <i className="fas fa-trash"></i>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Add / Edit Reseller Modal */}
       {showModal && (
@@ -646,7 +1853,7 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
 
                 <div className="full" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <span style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--gray-700)' }}>
-                    Reseller Logo (Shown on Scan-to-Win Wizard &amp; QR Card)
+                    Reseller Logo (Shown prominently on Scan &amp; Claim &amp; QR Card)
                   </span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     <input
@@ -752,6 +1959,44 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
                     placeholder="Office / Warehouse / Shop address"
                   />
                 </label>
+
+                <div className="full" style={{ marginTop: 6, padding: 14, borderRadius: 12, background: '#f5f3ff', border: '1px solid #ddd6fe', display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                    <span style={{ fontSize: '.8rem', fontWeight: 800, color: '#4c1d95' }}>
+                      <i className="fas fa-lock" style={{ marginRight: 6 }}></i>
+                      Dedicated Reseller Portal Login (Restricted to this Store Only)
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ padding: '4px 10px', fontSize: '.74rem' }}
+                      onClick={generatePortalCreds}
+                    >
+                      <i className="fas fa-magic"></i> Auto-Fill Username &amp; Password
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+                    <label style={{ margin: 0 }}>
+                      Portal Username
+                      <input
+                        value={form.portalUsername || ''}
+                        onChange={(e) => setForm({ ...form, portalUsername: e.target.value.toLowerCase().replace(/\s+/g, '') })}
+                        placeholder="e.g. gulftech"
+                        autoComplete="off"
+                      />
+                    </label>
+                    <label style={{ margin: 0 }}>
+                      {editingId ? 'New Portal Password (leave blank to keep existing)' : 'Portal Password (min 4 chars)'}
+                      <input
+                        type="text"
+                        value={form.portalPassword || ''}
+                        onChange={(e) => setForm({ ...form, portalPassword: e.target.value })}
+                        placeholder={editingId ? 'Enter new password to reset' : 'e.g. RSL-8X4M2K'}
+                        autoComplete="new-password"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
               <div className="modal-actions">
                 <button type="button" className="btn btn-outline" onClick={() => setShowModal(false)} disabled={saving}>
@@ -794,7 +2039,7 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
             <h3 style={{ margin: '0 0 6px', fontSize: '1.15rem' }}>{qrModalReseller.name}</h3>
             <p style={{ margin: '0 0 14px', fontSize: '.78rem', color: 'var(--gray-500)' }}>
               {qrMode === 'profile'
-                ? 'Scan QR to launch Scan-to-Win Wizard, register, view offers & earn points'
+                ? 'Scan QR to open Scan & Claim offers and generate an instant unique redemption code'
                 : 'Scan QR to save reseller vCard contact directly to phone'}
             </p>
 
@@ -810,7 +2055,7 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
                   boxShadow: qrMode === 'profile' ? '0 1px 3px rgba(0,0,0,.08)' : 'none',
                 }}
               >
-                Scan-to-Win &amp; Verify QR
+                Scan &amp; Claim QR
               </button>
               <button
                 type="button"
@@ -907,7 +2152,7 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
                   rel="noopener noreferrer"
                   style={{ color: 'var(--purple)', fontWeight: 700 }}
                 >
-                  Test Scan-to-Win Wizard in Browser &rarr;
+                  Test Scan &amp; Claim Wizard in Browser &rarr;
                 </a>
               </div>
             )}
@@ -940,154 +2185,136 @@ export default function AdminResellersTab({ resellers = [], loadData, showToast 
         </div>
       )}
 
-      {/* Customers, Invoices & Loyalty Redemptions Modal */}
-      {loyaltyModal && (
-        <div className="modal-overlay" onClick={() => setLoyaltyModal(null)}>
-          <div className="modal" style={{ maxWidth: 780 }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <div>
-                <span style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--purple)', textTransform: 'uppercase' }}>
-                  {loyaltyModal.reseller.code} • Customer Loyalty &amp; Invoices
-                </span>
-                <h3 style={{ margin: '2px 0 0', fontSize: '1.15rem' }}>{loyaltyModal.reseller.name}</h3>
-              </div>
-              <button
-                type="button"
-                className="btn-sm"
-                onClick={() => setLoyaltyModal(null)}
-                aria-label="Close loyalty modal"
-              >
-                <i className="fas fa-times"></i>
-              </button>
-            </div>
+      {/* Add / Edit Special Offer Modal */}
+      {showOfferModal && (
+        <div className="modal-overlay" onClick={() => setShowOfferModal(false)}>
+          <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
+            <h3>{editingOfferId ? 'Edit Special Offer' : 'Add New Special Offer'}</h3>
+            <form onSubmit={handleSaveOffer}>
+              <div className="modal-grid">
+                <label>
+                  Spend Amount (AED) *
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    value={offerForm.spendAed}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const num = Number(val);
+                      const autoLabel = Number.isFinite(num) ? `AED ${num.toLocaleString('en-US')}` : offerForm.spendLabel;
+                      setOfferForm((prev) => ({
+                        ...prev,
+                        spendAed: val,
+                        spendLabel: prev.spendLabel === `AED ${Number(prev.spendAed || 0).toLocaleString('en-US')}` || !prev.spendLabel
+                          ? autoLabel
+                          : prev.spendLabel,
+                      }));
+                    }}
+                    placeholder="e.g. 500"
+                  />
+                </label>
 
-            {loadingLoyalty ? (
-              <p style={{ color: 'var(--gray-500)', padding: 20 }}>Loading registered customers and loyalty activity...</p>
-            ) : (
-              <div style={{ display: 'grid', gap: 18, maxHeight: '66vh', overflowY: 'auto', paddingRight: 4 }}>
-                <div>
-                  <h4 style={{ margin: '0 0 8px', fontSize: '.9rem' }}>
-                    Registered Customers ({loyaltyModal.customers.length})
-                  </h4>
-                  {loyaltyModal.customers.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '.82rem', color: 'var(--gray-500)' }}>
-                      No customers registered through this reseller QR yet.
-                    </p>
-                  ) : (
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>Name</th>
-                          <th>Username</th>
-                          <th>Contact</th>
-                          <th>Email</th>
-                          <th>Points</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {loyaltyModal.customers.map((c) => (
-                          <tr key={c.id}>
-                            <td><strong>{c.fullName}</strong></td>
-                            <td><code>@{c.username}</code></td>
-                            <td>{c.contactNumber}</td>
-                            <td>{c.email}</td>
-                            <td><strong style={{ color: '#059669' }}>{c.pointsBalance} pts</strong></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
+                <label>
+                  Spend Display Label *
+                  <input
+                    required
+                    value={offerForm.spendLabel}
+                    onChange={(e) => setOfferForm({ ...offerForm, spendLabel: e.target.value })}
+                    placeholder="e.g. AED 500"
+                  />
+                </label>
 
-                <div>
-                  <h4 style={{ margin: '0 0 8px', fontSize: '.9rem' }}>
-                    Uploaded Invoices ({loyaltyModal.invoices.length})
-                  </h4>
-                  {loyaltyModal.invoices.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '.82rem', color: 'var(--gray-500)' }}>No invoices uploaded yet.</p>
-                  ) : (
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>Customer</th>
-                          <th>Invoice #</th>
-                          <th>Amount</th>
-                          <th>Earned</th>
-                          <th>File</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {loyaltyModal.invoices.map((inv) => (
-                          <tr key={inv.id}>
-                            <td><strong>{inv.customerName}</strong> <small>@{inv.customerUsername}</small></td>
-                            <td>{inv.invoiceNumber}</td>
-                            <td>AED {inv.purchaseAmount}</td>
-                            <td><strong style={{ color: '#059669' }}>+{inv.pointsEarned} pts</strong></td>
-                            <td>
-                              <a href={imgUrl(inv.invoiceUrl)} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--purple)', fontWeight: 700 }}>
-                                View Invoice
-                              </a>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
+                <label className="full">
+                  Offer Title / Reward Description *
+                  <input
+                    required
+                    value={offerForm.title}
+                    onChange={(e) => setOfferForm({ ...offerForm, title: e.target.value })}
+                    placeholder="e.g. Get 2 HDMI Cables"
+                  />
+                </label>
 
-                <div>
-                  <h4 style={{ margin: '0 0 8px', fontSize: '.9rem' }}>
-                    Redemption Vouchers ({loyaltyModal.redemptions.length})
-                  </h4>
-                  {loyaltyModal.redemptions.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: '.82rem', color: 'var(--gray-500)' }}>No points redeemed yet.</p>
-                  ) : (
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>Voucher Code</th>
-                          <th>Customer</th>
-                          <th>Points</th>
-                          <th>Note</th>
-                          <th>Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {loyaltyModal.redemptions.map((rdm) => (
-                          <tr key={rdm.id}>
-                            <td><code style={{ color: 'var(--purple)', fontWeight: 700 }}>{rdm.voucherCode}</code></td>
-                            <td>{rdm.customerName}</td>
-                            <td><strong>{rdm.pointsRedeemed} pts</strong></td>
-                            <td>{rdm.rewardLabel}</td>
-                            <td>
-                              <button
-                                type="button"
-                                className="btn-sm"
-                                onClick={() => toggleRedemptionUsed(rdm)}
-                                style={{
-                                  background: rdm.status === 'Redeemed at Store' ? '#e2e8f0' : '#dcfce7',
-                                  color: rdm.status === 'Redeemed at Store' ? '#475569' : '#166534',
-                                  fontWeight: 700,
-                                  padding: '4px 9px',
-                                }}
-                              >
-                                {rdm.status}
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
+                <label>
+                  Badge Value (Optional)
+                  <input
+                    value={offerForm.badgeValue}
+                    onChange={(e) => setOfferForm({ ...offerForm, badgeValue: e.target.value })}
+                    placeholder="e.g. AED 100 Value or Free Gift"
+                  />
+                </label>
+
+                <label>
+                  Display Order
+                  <input
+                    type="number"
+                    min="1"
+                    value={offerForm.sortOrder}
+                    onChange={(e) => setOfferForm({ ...offerForm, sortOrder: e.target.value })}
+                  />
+                </label>
+
+                <label>
+                  Status
+                  <select
+                    value={offerForm.active ? 'active' : 'hidden'}
+                    onChange={(e) => setOfferForm({ ...offerForm, active: e.target.value === 'active' })}
+                  >
+                    <option value="active">Active (Visible to Customers)</option>
+                    <option value="hidden">Hidden (Inactive)</option>
+                  </select>
+                </label>
+
+                <div className="full" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <span style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--gray-700)' }}>
+                    Product Image (Displayed on Offer Card)
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    {offerForm.imageUrl && (
+                      <img
+                        src={imgUrl(offerForm.imageUrl)}
+                        alt={offerForm.title || 'Product preview'}
+                        style={{ height: 48, width: 64, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--gray-200)', background: '#fff', padding: 3 }}
+                      />
+                    )}
+                    <input
+                      value={offerForm.imageUrl}
+                      onChange={(e) => setOfferForm({ ...offerForm, imageUrl: e.target.value })}
+                      placeholder="Paste product image URL or upload ->"
+                      style={{ flex: '1 1 240px', padding: '8px 10px', border: '1.5px solid var(--gray-200)', borderRadius: 6, fontSize: '.82rem' }}
+                    />
+                    <label className="btn btn-outline" style={{ margin: 0, padding: '7px 14px', fontSize: '.78rem', cursor: 'pointer', flexDirection: 'row', alignItems: 'center' }}>
+                      <i className="fas fa-upload"></i> {uploadingOfferImg ? 'Uploading...' : 'Upload Image'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        style={{ display: 'none' }}
+                        onChange={(e) => handleOfferImgUpload(e.target.files?.[0])}
+                      />
+                    </label>
+                    {offerForm.imageUrl && (
+                      <button
+                        type="button"
+                        className="btn-sm delete"
+                        onClick={() => setOfferForm({ ...offerForm, imageUrl: '' })}
+                        title="Remove product image"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            )}
-
-            <div className="modal-actions" style={{ marginTop: 16 }}>
-              <button type="button" className="btn btn-outline" onClick={() => setLoyaltyModal(null)}>
-                Close
-              </button>
-            </div>
+              <div className="modal-actions">
+                <button type="button" className="btn btn-outline" onClick={() => setShowOfferModal(false)} disabled={savingOffer}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingOffer}>
+                  <i className="fas fa-save"></i> {savingOffer ? 'Saving...' : editingOfferId ? 'Update Offer' : 'Save Special Offer'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

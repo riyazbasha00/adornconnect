@@ -23,6 +23,7 @@ import WhereToBuy from './pages/WhereToBuy';
 import Projects from './pages/Projects';
 import VerifyCertificate from './pages/VerifyCertificate';
 import ResellerProfile from './pages/ResellerProfile';
+import ResellerVerify from './pages/ResellerVerify';
 import CustomerPortal from './pages/CustomerPortal';
 import AmcServices from './pages/AmcServices';
 import ErpLogin from './pages/ErpLogin';
@@ -72,6 +73,11 @@ function AppShell() {
           <Route path="/certificate/:certNumber" element={<VerifyCertificate />} />
           <Route path="/reseller" element={<ResellerProfile />} />
           <Route path="/reseller/:id" element={<ResellerProfile />} />
+          <Route path="/reseller-login" element={<ResellerVerify />} />
+          <Route path="/reseller-portal" element={<ResellerVerify />} />
+          <Route path="/reseller-verify" element={<ResellerVerify />} />
+          <Route path="/reseller-verify/:resellerId" element={<ResellerVerify />} />
+          <Route path="/verify-offer" element={<ResellerVerify />} />
           <Route path="/customer-portal" element={<CustomerPortal />} />
           <Route path="/customer-login" element={<CustomerPortal />} />
           <Route path="/privacy" element={<PrivacyPolicy />} />

@@ -513,6 +513,166 @@ export async function redeemCustomerPortalPoints(customerToken, data) {
   });
 }
 
+export async function updateCustomerMarketingConsent(customerToken, optedIn) {
+  return api(`${BASE}/customer/marketing-consent`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${customerToken}`,
+    },
+    body: JSON.stringify({ optedIn: Boolean(optedIn) }),
+  });
+}
+
+export async function unsubscribeCustomerMarketing(payload) {
+  return api(`${BASE}/customer/unsubscribe`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+// ADORN – SCAN & CLAIM APIs
+export async function claimResellerOffer(resellerId, data, customerToken = '') {
+  const headers = { 'Content-Type': 'application/json' };
+  if (customerToken) headers.Authorization = `Bearer ${customerToken}`;
+  return api(`${BASE}/resellers/${encodeURIComponent(resellerId)}/claim-offer`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(data),
+  });
+}
+
+export async function resellerPortalLogin(username, password) {
+  return api(`${BASE}/resellers/portal/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export async function fetchResellerPortalMe(resellerToken, filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      params.set(k, String(v));
+    }
+  });
+  const qs = params.toString();
+  return api(`${BASE}/resellers/portal/me${qs ? '?' + qs : ''}`, {
+    headers: { Authorization: `Bearer ${resellerToken}` },
+  });
+}
+
+export async function verifyResellerPortalCode(resellerToken, code) {
+  return api(`${BASE}/resellers/portal/verify/${encodeURIComponent(String(code || '').trim())}`, {
+    headers: { Authorization: `Bearer ${resellerToken}` },
+  });
+}
+
+export async function redeemResellerPortalCode(resellerToken, payload) {
+  return api(`${BASE}/resellers/portal/redeem`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${resellerToken}`,
+    },
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export async function verifyOfferClaimCode(code, resellerId = '') {
+  const qs = resellerId ? `?resellerId=${encodeURIComponent(resellerId)}` : '';
+  return api(`${BASE}/resellers/claims/verify/${encodeURIComponent(String(code || '').trim())}${qs}`);
+}
+
+export async function redeemOfferClaimCode(payload) {
+  return api(`${BASE}/resellers/claims/redeem`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+}
+
+export async function fetchAdminOfferClaims(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      params.set(k, String(v));
+    }
+  });
+  const qs = params.toString();
+  return api(`${BASE}/resellers/claims/admin${qs ? '?' + qs : ''}`);
+}
+
+export async function fetchScanClaimSettings() {
+  return api(`${BASE}/resellers/claims/settings`);
+}
+
+export async function updateScanClaimSettingsApi(updates) {
+  return api(`${BASE}/resellers/claims/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates || {}),
+  });
+}
+
+export async function fetchAdornNotifications(unreadOnly = false) {
+  return api(`${BASE}/resellers/notifications${unreadOnly ? '?unreadOnly=true' : ''}`);
+}
+
+export async function markAdornNotificationReadApi(notifId) {
+  return api(`${BASE}/resellers/notifications/${encodeURIComponent(notifId)}/read`, {
+    method: 'PATCH',
+  });
+}
+
+// Special Offers Admin CRUD APIs
+export async function fetchSpecialOffers(activeOnly = false) {
+  return api(`${BASE}/resellers/offers${activeOnly ? '?activeOnly=true' : ''}`);
+}
+
+export async function createSpecialOfferApi(data) {
+  return api(`${BASE}/resellers/offers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data || {}),
+  });
+}
+
+export async function updateSpecialOfferApi(id, updates) {
+  return api(`${BASE}/resellers/offers/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates || {}),
+  });
+}
+
+export async function deleteSpecialOfferApi(id) {
+  return api(`${BASE}/resellers/offers/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchEmailLogsApi(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v).trim() !== '') {
+      params.set(k, String(v));
+    }
+  });
+  const qs = params.toString();
+  return api(`${BASE}/resellers/email-logs${qs ? '?' + qs : ''}`);
+}
+
+export async function sendTestEmailApi(to) {
+  return api(`${BASE}/resellers/claims/test-email`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ to }),
+  });
+}
+
 // ERP Day Activities APIs (Morning to Evening logs)
 export async function fetchErpDayActivities(token, params = {}) {
   const qs = new URLSearchParams(params).toString();

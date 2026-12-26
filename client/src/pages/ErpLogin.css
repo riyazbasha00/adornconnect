@@ -1241,3 +1241,15 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 480px) {
+  .erp-ws-details-grid {
+    grid-template-columns: 1fr;
+  }
+  .erp-login-card {
+    padding: 22px 16px 20px;
+  }
+  .erp-topbar-actions {
+    flex-wrap: wrap;
+  }
+}

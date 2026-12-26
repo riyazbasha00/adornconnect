@@ -21,7 +21,8 @@
   font-family:'Inter',-apple-system,sans-serif;
   scroll-behavior:smooth
 }
-body{background:#fff;color:var(--gray-800);line-height:1.5;overflow-x:hidden}
+html,body{overflow-x:clip}
+body{background:#fff;color:var(--gray-800);line-height:1.5}
 a{text-decoration:none;color:inherit}
 img{max-width:100%;display:block}
 .container{max-width:1280px;margin:0 auto;padding:0 20px}
@@ -41,4 +42,8 @@ img{max-width:100%;display:block}
 .tag-bestseller{background:#e8f5e9;color:#2e7d32}
 @media(max-width:768px){
   .prod-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+}
+@media(max-width:480px){
+  .container{padding:0 14px}
+  .prod-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }

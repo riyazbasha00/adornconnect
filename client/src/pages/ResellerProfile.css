@@ -49,6 +49,7 @@
 
 .rsl-lookup-form {
   display: flex;
+  width: 100%;
   max-width: 440px;
   margin: 0 auto;
   gap: 8px;
@@ -56,6 +57,8 @@
 
 .rsl-lookup-form input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   min-height: 46px;
   padding: 10px 14px;
   border-radius: 10px;
@@ -67,6 +70,7 @@
 }
 
 .rsl-lookup-form button {
+  flex-shrink: 0;
   min-height: 46px;
   padding: 0 20px;
   border-radius: 10px;
@@ -366,6 +370,13 @@
   margin-top: 2px;
 }
 
+@media (max-width: 900px) {
+  .rsl-card-grid {
+    grid-template-columns: minmax(0, 1fr) 190px;
+    gap: 20px;
+  }
+}
+
 @media (max-width: 720px) {
   .rsl-profile-card {
     padding: 20px 16px;
@@ -373,5 +384,22 @@
 
   .rsl-card-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .rsl-info-col h2 {
+    font-size: 1.35rem;
+  }
+
+  .rsl-card-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rsl-vcf-btn,
+  .rsl-products-btn {
+    width: 100%;
+    justify-content: center;
   }
 }

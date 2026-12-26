@@ -36,11 +36,14 @@ export default function Header() {
       <div className="top-bar">
         <div className="container top-bar-inner">
           <div className="tb-left">
-            <span><i className="fas fa-phone"></i> +971 4 338 1499</span>
+            <a href="tel:+97143381499" className="tb-contact-link"><i className="fas fa-phone"></i> +971 4 338 1499</a>
+            <span className="tb-sep" aria-hidden="true">|</span>
+            <a href="mailto:info@adornconnect.com" className="tb-contact-link"><i className="fas fa-envelope"></i> info@adornconnect.com</a>
           </div>
           <div className="tb-right">
-            <span><i className="fas fa-envelope"></i> info@adorn.ae</span>
-            <span><i className="fas fa-map-marker-alt"></i> Dubai, UAE</span>
+            <Link to="/reseller-login" className="tb-verify-link" style={{ color: '#fde047', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+              <i className="fas fa-store-alt"></i> Reseller Login
+            </Link>
             <Link to="/customer-portal" className="tb-verify-link" style={{ color: '#e9d5ff', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
               <i className="fas fa-gift"></i> Customer Login
             </Link>

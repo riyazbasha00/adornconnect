@@ -1175,18 +1175,31 @@ function deleteInsightComment(idOrSlug, commentId) {
 }
 
 // ── Resellers CRUD ──
+function sanitizeReseller(r) {
+  if (!r) return null;
+  const { portalPasswordHash, ...rest } = r;
+  return {
+    ...rest,
+    portalUsername: r.portalUsername || '',
+    hasPortalLogin: Boolean(r.portalUsername && portalPasswordHash),
+  };
+}
+
 function getResellers() {
   const list = [...(load().resellers || [])];
-  return list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  return list
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+    .map(sanitizeReseller);
 }
 
 function getReseller(idOrCode) {
   if (!idOrCode) return null;
   const key = String(idOrCode).trim().toLowerCase();
-  return (load().resellers || []).find(r =>
+  const found = (load().resellers || []).find(r =>
     String(r.id || '').toLowerCase() === key ||
     String(r.code || '').toLowerCase() === key
   ) || null;
+  return sanitizeReseller(found);
 }
 
 function generateNextResellerCode(list) {
@@ -1199,6 +1212,10 @@ function generateNextResellerCode(list) {
     }
   }
   return `RSL-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+function normalizePortalUsername(val) {
+  return String(val || '').trim().toLowerCase().replace(/\s+/g, '');
 }
 
 function addReseller(payload = {}) {
@@ -1214,6 +1231,21 @@ function addReseller(payload = {}) {
   }
 
   const code = generateNextResellerCode(d.resellers);
+  let portalUsername = normalizePortalUsername(payload.portalUsername);
+  const rawPortalPass = String(payload.portalPassword || '').trim();
+  if (rawPortalPass && !portalUsername) {
+    portalUsername = code.toLowerCase();
+  }
+  if (portalUsername && !/^[a-z0-9._-]{3,40}$/.test(portalUsername)) {
+    return { ok: false, error: 'Portal username must be 3–40 characters (letters, numbers, ., _, -).' };
+  }
+  if (portalUsername && d.resellers.some(r => normalizePortalUsername(r.portalUsername) === portalUsername)) {
+    return { ok: false, error: `Portal username "${portalUsername}" is already assigned to another reseller.` };
+  }
+  if (portalUsername && rawPortalPass.length < 4) {
+    return { ok: false, error: 'Please enter a portal password of at least 4 characters.' };
+  }
+
   const reseller = {
     id: code,
     code,
@@ -1227,13 +1259,15 @@ function addReseller(payload = {}) {
     logo: String(payload.logo || '').trim(),
     tier: String(payload.tier || 'Authorized Reseller').trim() || 'Authorized Reseller',
     status: String(payload.status || 'Active').trim() === 'Inactive' ? 'Inactive' : 'Active',
+    portalUsername,
+    portalPasswordHash: rawPortalPass ? hashPassword(rawPortalPass) : '',
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
 
   d.resellers.push(reseller);
   save();
-  return { ok: true, reseller };
+  return { ok: true, reseller: sanitizeReseller(reseller) };
 }
 
 function updateReseller(id, updates = {}) {
@@ -1251,6 +1285,34 @@ function updateReseller(id, updates = {}) {
     return { ok: false, error: 'Please enter a valid email address.' };
   }
 
+  let nextPortalUsername = updates.portalUsername !== undefined
+    ? normalizePortalUsername(updates.portalUsername)
+    : normalizePortalUsername(existing.portalUsername);
+  const newPortalPass = updates.portalPassword !== undefined ? String(updates.portalPassword).trim() : '';
+
+  if (newPortalPass && !nextPortalUsername) {
+    nextPortalUsername = String(existing.code || existing.id).toLowerCase();
+  }
+  if (nextPortalUsername && !/^[a-z0-9._-]{3,40}$/.test(nextPortalUsername)) {
+    return { ok: false, error: 'Portal username must be 3–40 characters (letters, numbers, ., _, -).' };
+  }
+  if (
+    nextPortalUsername &&
+    d.resellers.some((r, i) => i !== idx && normalizePortalUsername(r.portalUsername) === nextPortalUsername)
+  ) {
+    return { ok: false, error: `Portal username "${nextPortalUsername}" is already assigned to another reseller.` };
+  }
+  if (newPortalPass && newPortalPass.length < 4) {
+    return { ok: false, error: 'Portal password must be at least 4 characters.' };
+  }
+  if (nextPortalUsername && !existing.portalPasswordHash && !newPortalPass) {
+    return { ok: false, error: 'Please set a portal password for this reseller login.' };
+  }
+
+  const nextPasswordHash = !nextPortalUsername
+    ? ''
+    : (newPortalPass ? hashPassword(newPortalPass) : (existing.portalPasswordHash || ''));
+
   const merged = {
     ...existing,
     name: nextName,
@@ -1263,12 +1325,14 @@ function updateReseller(id, updates = {}) {
     logo: updates.logo !== undefined ? String(updates.logo).trim() : (existing.logo || ''),
     tier: updates.tier !== undefined ? (String(updates.tier).trim() || 'Authorized Reseller') : (existing.tier || 'Authorized Reseller'),
     status: updates.status !== undefined ? (String(updates.status).trim() === 'Inactive' ? 'Inactive' : 'Active') : (existing.status || 'Active'),
+    portalUsername: nextPortalUsername,
+    portalPasswordHash: nextPasswordHash,
     updated_at: new Date().toISOString(),
   };
 
   d.resellers[idx] = merged;
   save();
-  return { ok: true, reseller: merged };
+  return { ok: true, reseller: sanitizeReseller(merged) };
 }
 
 function deleteReseller(id) {
@@ -1290,6 +1354,8 @@ const RESELLER_OFFERS = [
     title: 'Get 2 × 2-metre Patch Cords',
     pointsBonus: 10,
     visual: 'patch-2',
+    active: true,
+    sortOrder: 1,
   },
   {
     id: 'offer-200',
@@ -1298,6 +1364,8 @@ const RESELLER_OFFERS = [
     title: 'Get 4 Patch Cords OR 1 Packet of 50 RJ45 UTP Connectors',
     pointsBonus: 20,
     visual: 'patch-rj45',
+    active: true,
+    sortOrder: 2,
   },
   {
     id: 'offer-500',
@@ -1306,6 +1374,8 @@ const RESELLER_OFFERS = [
     title: 'Get 2 HDMI Cables',
     pointsBonus: 50,
     visual: 'hdmi-2',
+    active: true,
+    sortOrder: 3,
   },
   {
     id: 'offer-2000',
@@ -1315,6 +1385,8 @@ const RESELLER_OFFERS = [
     badgeValue: 'AED 100 Value',
     pointsBonus: 200,
     visual: 'gift-100',
+    active: true,
+    sortOrder: 4,
   },
   {
     id: 'offer-5000',
@@ -1324,8 +1396,110 @@ const RESELLER_OFFERS = [
     badgeValue: 'AED 200 Value',
     pointsBonus: 500,
     visual: 'gift-200',
+    active: true,
+    sortOrder: 5,
   },
 ];
+
+function ensureResellerOffers(d) {
+  if (!Array.isArray(d.resellerOffers)) {
+    d.resellerOffers = RESELLER_OFFERS.map((o, idx) => ({ ...o, sortOrder: idx + 1, active: true }));
+    d.resellerOffersSeeded = true;
+    save();
+  }
+  return d.resellerOffers;
+}
+
+function getResellerOffers({ activeOnly = false } = {}) {
+  const d = load();
+  const list = ensureResellerOffers(d)
+    .map((o, idx) => ({
+      ...o,
+      active: o.active !== false,
+      sortOrder: Number.isFinite(Number(o.sortOrder)) ? Number(o.sortOrder) : idx + 1,
+      visual: o.visual || 'gift-100',
+    }))
+    .sort((a, b) => a.sortOrder - b.sortOrder || (Number(a.spendAed) || 0) - (Number(b.spendAed) || 0));
+  return activeOnly ? list.filter(o => o.active !== false) : list;
+}
+
+function addResellerOffer(payload = {}) {
+  const d = load();
+  const list = ensureResellerOffers(d);
+  const title = String(payload.title || '').trim();
+  if (!title) return { ok: false, error: 'Offer title / reward description is required.' };
+
+  const rawSpend = Number(payload.spendAed);
+  const spendAed = Number.isFinite(rawSpend) && rawSpend >= 0 ? Math.round(rawSpend * 100) / 100 : 0;
+  const spendLabel = String(payload.spendLabel || '').trim() || `AED ${spendAed.toLocaleString('en-US')}`;
+  const maxOrder = list.reduce((m, o) => Math.max(m, Number(o.sortOrder) || 0), 0);
+
+  const offer = {
+    id: 'offer-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+    spendAed,
+    spendLabel,
+    title,
+    badgeValue: String(payload.badgeValue || '').trim(),
+    visual: String(payload.visual || 'gift-100').trim() || 'gift-100',
+    imageUrl: String(payload.imageUrl || '').trim(),
+    active: payload.active !== false,
+    sortOrder: Number.isFinite(Number(payload.sortOrder)) ? Number(payload.sortOrder) : maxOrder + 1,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+
+  list.push(offer);
+  d.resellerOffersSeeded = true;
+  save();
+  return { ok: true, offer };
+}
+
+function updateResellerOffer(id, updates = {}) {
+  const d = load();
+  const list = ensureResellerOffers(d);
+  const idx = list.findIndex(o => o.id === id);
+  if (idx === -1) return { ok: false, error: 'Special offer not found.' };
+
+  const existing = list[idx];
+  const nextTitle = updates.title !== undefined ? String(updates.title).trim() : existing.title;
+  if (!nextTitle) return { ok: false, error: 'Offer title cannot be empty.' };
+
+  const rawSpend = updates.spendAed !== undefined ? Number(updates.spendAed) : Number(existing.spendAed || 0);
+  const nextSpendAed = Number.isFinite(rawSpend) && rawSpend >= 0 ? Math.round(rawSpend * 100) / 100 : 0;
+  const nextSpendLabel = updates.spendLabel !== undefined
+    ? (String(updates.spendLabel).trim() || `AED ${nextSpendAed.toLocaleString('en-US')}`)
+    : existing.spendLabel;
+
+  const merged = {
+    ...existing,
+    spendAed: nextSpendAed,
+    spendLabel: nextSpendLabel,
+    title: nextTitle,
+    badgeValue: updates.badgeValue !== undefined ? String(updates.badgeValue).trim() : (existing.badgeValue || ''),
+    visual: updates.visual !== undefined ? (String(updates.visual).trim() || 'gift-100') : (existing.visual || 'gift-100'),
+    imageUrl: updates.imageUrl !== undefined ? String(updates.imageUrl).trim() : (existing.imageUrl || ''),
+    active: updates.active !== undefined ? Boolean(updates.active) : (existing.active !== false),
+    sortOrder: updates.sortOrder !== undefined && Number.isFinite(Number(updates.sortOrder))
+      ? Number(updates.sortOrder)
+      : (Number.isFinite(Number(existing.sortOrder)) ? Number(existing.sortOrder) : idx + 1),
+    updated_at: new Date().toISOString(),
+  };
+
+  list[idx] = merged;
+  save();
+  return { ok: true, offer: merged };
+}
+
+function deleteResellerOffer(id) {
+  const d = load();
+  const list = ensureResellerOffers(d);
+  const before = list.length;
+  d.resellerOffers = list.filter(o => o.id !== id);
+  if (d.resellerOffers.length === before) return false;
+  d.resellerOffersSeeded = true;
+  save();
+  return true;
+}
 
 function sanitizeCustomer(c, resellerCode = '') {
   if (!c) return null;
@@ -1336,9 +1510,14 @@ function sanitizeCustomer(c, resellerCode = '') {
     username: c.username,
     fullName: c.fullName,
     contactNumber: c.contactNumber,
+    whatsappNumber: c.whatsappNumber || c.contactNumber || '',
     email: c.email,
     registeredResellerId: c.registeredResellerId || '',
     registeredResellerName: c.registeredResellerName || '',
+    marketingConsent: Boolean(c.marketingConsent),
+    marketingConsentAt: c.marketingConsentAt || null,
+    marketingUnsubscribedAt: c.marketingUnsubscribedAt || null,
+    unsubscribeToken: c.unsubscribeToken || '',
     pointsBalance: balance,
     wallets,
     created_at: c.created_at,
@@ -1488,7 +1667,7 @@ function submitCustomerInvoice(customerId, resellerIdOrCode, payload = {}) {
   }
 
   const invoiceNumber = String(payload.invoiceNumber || '').trim();
-  const offer = RESELLER_OFFERS.find(o => o.id === payload.selectedOfferId) || null;
+  const offer = getResellerOffers().find(o => o.id === payload.selectedOfferId) || null;
   const rawAmt = Number(payload.purchaseAmount);
   const purchaseAmount = Number.isFinite(rawAmt) && rawAmt > 0
     ? rawAmt
@@ -1624,65 +1803,692 @@ function markResellerRedemptionUsed(resellerIdOrCode, redemptionId, nextStatus =
   return { ok: true, redemption: item };
 }
 
+function getScanClaimSettings() {
+  const d = load();
+  const s = d.scanClaimSettings && typeof d.scanClaimSettings === 'object' ? d.scanClaimSettings : {};
+  const rawDays = Number(s.expiryDays);
+  const rawPort = Number(s.smtpPort);
+  const smtpPass = String(s.smtpPass || '').trim();
+  return {
+    expiryDays: Number.isFinite(rawDays) && rawDays >= 1 ? Math.round(rawDays) : 30,
+    notifyEmail: String(s.notifyEmail || 'sales@adorn.ae').trim(),
+    notifyWebhookUrl: String(s.notifyWebhookUrl || '').trim(),
+    smtpHost: String(s.smtpHost || '').trim(),
+    smtpPort: Number.isFinite(rawPort) && rawPort > 0 ? Math.round(rawPort) : 465,
+    smtpSecure: s.smtpSecure !== undefined ? Boolean(s.smtpSecure) : true,
+    smtpUser: String(s.smtpUser || '').trim(),
+    smtpPassConfigured: Boolean(smtpPass || process.env.SMTP_PASS),
+    fromName: String(s.fromName || 'ADORN').trim(),
+    fromEmail: String(s.fromEmail || s.smtpUser || 'sales@adorn.ae').trim(),
+  };
+}
+
+function getInternalSmtpConfig() {
+  const d = load();
+  const s = d.scanClaimSettings && typeof d.scanClaimSettings === 'object' ? d.scanClaimSettings : {};
+  const pub = getScanClaimSettings();
+  return {
+    host: pub.smtpHost || String(process.env.SMTP_HOST || '').trim(),
+    port: Number(pub.smtpPort || process.env.SMTP_PORT || 465),
+    secure: s.smtpSecure !== undefined
+      ? Boolean(s.smtpSecure)
+      : (process.env.SMTP_SECURE !== undefined ? String(process.env.SMTP_SECURE) === 'true' : true),
+    user: pub.smtpUser || String(process.env.SMTP_USER || '').trim(),
+    pass: String(s.smtpPass || process.env.SMTP_PASS || '').trim(),
+    fromName: pub.fromName || String(process.env.SMTP_FROM_NAME || 'ADORN').trim(),
+    fromEmail: pub.fromEmail || String(process.env.SMTP_FROM_EMAIL || pub.smtpUser || 'sales@adorn.ae').trim(),
+    notifyEmail: pub.notifyEmail || String(process.env.ADORN_NOTIFY_EMAIL || 'sales@adorn.ae').trim(),
+  };
+}
+
+function updateScanClaimSettings(updates = {}) {
+  const d = load();
+  const s = d.scanClaimSettings && typeof d.scanClaimSettings === 'object' ? d.scanClaimSettings : {};
+  const current = getScanClaimSettings();
+  const nextDays = updates.expiryDays !== undefined ? Number(updates.expiryDays) : current.expiryDays;
+  if (!Number.isFinite(nextDays) || nextDays < 1 || nextDays > 3650) {
+    return { ok: false, error: 'Expiry duration must be between 1 and 3650 days.' };
+  }
+  const nextNotifyEmail = updates.notifyEmail !== undefined ? String(updates.notifyEmail).trim() : current.notifyEmail;
+  const nextWebhook = updates.notifyWebhookUrl !== undefined ? String(updates.notifyWebhookUrl).trim() : current.notifyWebhookUrl;
+  const nextPort = updates.smtpPort !== undefined ? Number(updates.smtpPort) : current.smtpPort;
+  const nextSmtpPass = updates.smtpPass !== undefined && String(updates.smtpPass).trim() !== ''
+    ? String(updates.smtpPass).trim()
+    : (updates.clearSmtpPass ? '' : String(s.smtpPass || '').trim());
+
+  d.scanClaimSettings = {
+    expiryDays: Math.round(nextDays),
+    notifyEmail: nextNotifyEmail || 'sales@adorn.ae',
+    notifyWebhookUrl: nextWebhook,
+    smtpHost: updates.smtpHost !== undefined ? String(updates.smtpHost).trim() : current.smtpHost,
+    smtpPort: Number.isFinite(nextPort) && nextPort > 0 ? Math.round(nextPort) : 465,
+    smtpSecure: updates.smtpSecure !== undefined ? Boolean(updates.smtpSecure) : current.smtpSecure,
+    smtpUser: updates.smtpUser !== undefined ? String(updates.smtpUser).trim() : current.smtpUser,
+    smtpPass: nextSmtpPass,
+    fromName: updates.fromName !== undefined ? (String(updates.fromName).trim() || 'ADORN') : current.fromName,
+    fromEmail: updates.fromEmail !== undefined ? (String(updates.fromEmail).trim() || 'sales@adorn.ae') : current.fromEmail,
+    updated_at: new Date().toISOString(),
+  };
+  save();
+  return { ok: true, settings: getScanClaimSettings() };
+}
+
+function recordEmailLog(entry = {}) {
+  const d = load();
+  if (!Array.isArray(d.emailLogs)) d.emailLogs = [];
+  const item = {
+    id: 'EML-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    action: String(entry.action || 'Notification'),
+    recipientRole: String(entry.recipientRole || 'Recipient'),
+    resellerId: String(entry.resellerId || ''),
+    resellerName: String(entry.resellerName || ''),
+    to: String(entry.to || ''),
+    subject: String(entry.subject || ''),
+    status: String(entry.status || 'Logged'),
+    error: String(entry.error || ''),
+    messageId: String(entry.messageId || ''),
+    createdAt: new Date().toISOString(),
+  };
+  d.emailLogs.unshift(item);
+  if (d.emailLogs.length > 500) {
+    d.emailLogs = d.emailLogs.slice(0, 500);
+  }
+  save();
+  return item;
+}
+
+function getEmailLogs(filters = {}) {
+  const d = load();
+  let list = Array.isArray(d.emailLogs) ? [...d.emailLogs] : [];
+  if (filters.role && filters.role !== 'ALL') {
+    list = list.filter(l => l.recipientRole === filters.role);
+  }
+  if (filters.status && filters.status !== 'ALL') {
+    list = list.filter(l => l.status === filters.status);
+  }
+  if (filters.resellerId && filters.resellerId !== 'ALL') {
+    list = list.filter(l => String(l.resellerId || '').toUpperCase() === String(filters.resellerId).toUpperCase());
+  }
+  const limit = Number(filters.limit);
+  if (Number.isFinite(limit) && limit > 0) {
+    list = list.slice(0, limit);
+  }
+  return list;
+}
+
+function getEffectiveClaimStatus(claim) {
+  if (!claim) return 'Generated';
+  if (claim.status === 'Redeemed' || claim.redeemedAt) return 'Redeemed';
+  if (claim.expiresAt) {
+    const expMs = new Date(claim.expiresAt).getTime();
+    if (Number.isFinite(expMs) && Date.now() > expMs) {
+      return 'Expired';
+    }
+  }
+  return 'Generated';
+}
+
+function enrichClaim(claim, customerMap = null) {
+  if (!claim) return null;
+  const effectiveStatus = getEffectiveClaimStatus(claim);
+  const cust = customerMap ? customerMap.get(claim.customerId) : findCustomerById(claim.customerId);
+  const marketingOptIn = cust ? Boolean(cust.marketingConsent) : Boolean(claim.marketingConsentAtClaim);
+  const marketingUnsubscribedAt = cust ? (cust.marketingUnsubscribedAt || null) : null;
+  return {
+    ...claim,
+    effectiveStatus,
+    status: effectiveStatus,
+    marketingOptIn,
+    marketingConsentAt: cust ? (cust.marketingConsentAt || null) : (claim.marketingConsentAt || null),
+    marketingUnsubscribedAt,
+  };
+}
+
+function generateUniqueOfferCode(existingClaims, resellerCode) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const rSlug = String(resellerCode || 'ADRN').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) || 'ADRN';
+  const used = new Set((existingClaims || []).map(c => (c.code || '').toUpperCase()));
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let tail = '';
+    for (let i = 0; i < 6; i++) {
+      tail += chars[Math.floor(Math.random() * chars.length)];
+    }
+    const candidate = `CLM-${rSlug}-${tail}`;
+    if (!used.has(candidate)) return candidate;
+  }
+  return `CLM-${rSlug}-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+}
+
+function createOfferClaim(resellerIdOrCode, payload = {}, existingCustomerId = null) {
+  const d = load();
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return { ok: false, status: 404, error: 'Reseller not found.' };
+
+  const offer = getResellerOffers({ activeOnly: true }).find(o => o.id === payload.offerId);
+  if (!offer) {
+    return { ok: false, status: 400, error: 'Please select an active valid offer.' };
+  }
+
+  const rCode = reseller.code || reseller.id;
+  if (!Array.isArray(d.resellerCustomers)) d.resellerCustomers = [];
+  if (!Array.isArray(d.offerClaims)) d.offerClaims = [];
+  if (!Array.isArray(d.adornNotifications)) d.adornNotifications = [];
+
+  let customer = existingCustomerId ? d.resellerCustomers.find(c => c.id === existingCustomerId) : null;
+  const fullName = String(payload.fullName || payload.name || (customer && customer.fullName) || '').trim();
+  const mobileNumber = String(payload.mobileNumber || payload.whatsappNumber || payload.contactNumber || payload.phone || (customer && customer.contactNumber) || '').trim();
+  const email = String(payload.email || (customer && customer.email) || '').trim().toLowerCase();
+  const marketingConsent = Boolean(payload.marketingConsent);
+
+  if (!fullName) return { ok: false, status: 400, error: 'Full Name is required.' };
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, status: 400, error: 'Please enter a valid Email Address.' };
+  }
+  if (!mobileNumber || mobileNumber.replace(/\D/g, '').length < 6) {
+    return { ok: false, status: 400, error: 'Please enter a valid WhatsApp / Mobile Number.' };
+  }
+
+  if (!customer) {
+    customer = d.resellerCustomers.find(c => (c.email || '').toLowerCase() === email) || null;
+  }
+
+  const now = new Date().toISOString();
+  let generatedCredentials = null;
+  let isReturningCustomer = false;
+
+  if (!customer) {
+    const username = generateCustomerUsername(fullName, d.resellerCustomers);
+    const plainPassword = generateReadablePassword();
+    const unsubToken = crypto.randomBytes(12).toString('hex');
+    customer = {
+      id: 'CUST-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+      username,
+      passwordHash: hashPassword(plainPassword),
+      fullName,
+      contactNumber: mobileNumber,
+      whatsappNumber: mobileNumber,
+      email,
+      registeredResellerId: rCode,
+      registeredResellerName: reseller.name,
+      marketingConsent,
+      marketingConsentAt: marketingConsent ? now : null,
+      marketingUnsubscribedAt: null,
+      unsubscribeToken: unsubToken,
+      wallets: { [rCode]: 0 },
+      created_at: now,
+    };
+    d.resellerCustomers.push(customer);
+    generatedCredentials = { username, password: plainPassword };
+  } else {
+    isReturningCustomer = true;
+    customer.fullName = fullName || customer.fullName;
+    customer.contactNumber = mobileNumber || customer.contactNumber;
+    customer.whatsappNumber = mobileNumber || customer.whatsappNumber || customer.contactNumber;
+    if (!customer.unsubscribeToken) {
+      customer.unsubscribeToken = crypto.randomBytes(12).toString('hex');
+    }
+    if (marketingConsent) {
+      customer.marketingConsent = true;
+      customer.marketingConsentAt = now;
+      customer.marketingUnsubscribedAt = null;
+    } else if (customer.marketingConsent === undefined) {
+      customer.marketingConsent = false;
+    }
+  }
+
+  const settings = getScanClaimSettings();
+  const expiresAt = new Date(Date.now() + settings.expiryDays * 86400000).toISOString();
+  const uniqueCode = generateUniqueOfferCode(d.offerClaims, rCode);
+
+  const claim = {
+    id: 'CLM-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    code: uniqueCode,
+    resellerId: rCode,
+    resellerName: reseller.name,
+    resellerLogo: reseller.logo || '',
+    offerId: offer.id,
+    offerTitle: offer.title,
+    spendLabel: offer.spendLabel,
+    spendAed: offer.spendAed,
+    badgeValue: offer.badgeValue || '',
+    customerId: customer.id,
+    customerName: customer.fullName,
+    customerEmail: customer.email,
+    customerMobile: customer.contactNumber,
+    marketingConsentAtClaim: marketingConsent,
+    marketingConsentAt: marketingConsent ? now : (customer.marketingConsentAt || null),
+    status: 'Generated',
+    expiryDays: settings.expiryDays,
+    expiresAt,
+    generatedAt: now,
+    redeemedAt: null,
+    redeemedBy: '',
+    delivery: {
+      emailTo: customer.email,
+      whatsappTo: customer.contactNumber,
+      adornNotifyEmail: settings.notifyEmail,
+      adornNotifiedAt: now,
+    },
+  };
+
+  d.offerClaims.unshift(claim);
+
+  const notification = {
+    id: 'NTF-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 5).toUpperCase(),
+    type: 'OFFER_CLAIM_GENERATED',
+    claimId: claim.id,
+    redemptionCode: claim.code,
+    resellerId: rCode,
+    resellerName: reseller.name,
+    customerId: customer.id,
+    customerName: customer.fullName,
+    customerEmail: customer.email,
+    customerMobile: customer.contactNumber,
+    selectedOffer: `${offer.spendLabel} — ${offer.title}`,
+    offerId: offer.id,
+    marketingConsent: Boolean(customer.marketingConsent),
+    expiresAt,
+    createdAt: now,
+    read: false,
+  };
+
+  d.adornNotifications.unshift(notification);
+  if (d.adornNotifications.length > 500) {
+    d.adornNotifications = d.adornNotifications.slice(0, 500);
+  }
+
+  save();
+
+  return {
+    ok: true,
+    reseller,
+    offer,
+    claim: enrichClaim(claim),
+    customer: sanitizeCustomer(customer, rCode),
+    generatedCredentials,
+    isReturningCustomer,
+    notification,
+    settings,
+  };
+}
+
+function lookupOfferClaim(code, resellerIdFilter = '') {
+  const normalized = String(code || '').trim().toUpperCase();
+  if (!normalized) {
+    return { ok: false, status: 400, reason: 'MISSING_CODE', error: 'Please enter a redemption code.' };
+  }
+  const d = load();
+  const claims = Array.isArray(d.offerClaims) ? d.offerClaims : [];
+  const claim = claims.find(c => (c.code || '').toUpperCase() === normalized);
+  if (!claim) {
+    return { ok: false, status: 404, reason: 'INVALID_CODE', error: 'Invalid redemption code. Please verify and try again.' };
+  }
+
+  if (resellerIdFilter) {
+    const filterReseller = getReseller(resellerIdFilter);
+    const filterCode = filterReseller ? (filterReseller.code || filterReseller.id) : resellerIdFilter;
+    if (String(claim.resellerId).toUpperCase() !== String(filterCode).toUpperCase()) {
+      return {
+        ok: false,
+        status: 403,
+        reason: 'WRONG_RESELLER',
+        error: `This code was issued for ${claim.resellerName} (${claim.resellerId}) and cannot be verified under this store.`,
+      };
+    }
+  }
+
+  const enriched = enrichClaim(claim);
+  const reseller = getReseller(claim.resellerId);
+  return {
+    ok: true,
+    valid: enriched.effectiveStatus === 'Generated',
+    effectiveStatus: enriched.effectiveStatus,
+    claim: enriched,
+    reseller,
+  };
+}
+
+function redeemOfferClaim(code, { resellerId = '', redeemedBy = 'Store Representative' } = {}) {
+  const normalized = String(code || '').trim().toUpperCase();
+  if (!normalized) {
+    return { ok: false, status: 400, reason: 'MISSING_CODE', error: 'Please enter a redemption code.' };
+  }
+  const d = load();
+  const claims = Array.isArray(d.offerClaims) ? d.offerClaims : [];
+  const claim = claims.find(c => (c.code || '').toUpperCase() === normalized);
+  if (!claim) {
+    return { ok: false, status: 404, reason: 'INVALID_CODE', error: 'Invalid redemption code. Please check with the customer.' };
+  }
+
+  if (resellerId) {
+    const filterReseller = getReseller(resellerId);
+    const filterCode = filterReseller ? (filterReseller.code || filterReseller.id) : resellerId;
+    if (String(claim.resellerId).toUpperCase() !== String(filterCode).toUpperCase()) {
+      return {
+        ok: false,
+        status: 403,
+        reason: 'WRONG_RESELLER',
+        error: `This code is strictly mapped to ${claim.resellerName} (${claim.resellerId}) and cannot be redeemed at another reseller.`,
+      };
+    }
+  }
+
+  const effectiveStatus = getEffectiveClaimStatus(claim);
+  if (effectiveStatus === 'Redeemed') {
+    return {
+      ok: false,
+      status: 409,
+      reason: 'ALREADY_REDEEMED',
+      error: `This redemption code has already been redeemed on ${claim.redeemedAt ? new Date(claim.redeemedAt).toLocaleString() : 'a previous visit'}.`,
+      claim: enrichClaim(claim),
+    };
+  }
+  if (effectiveStatus === 'Expired') {
+    return {
+      ok: false,
+      status: 410,
+      reason: 'EXPIRED',
+      error: `This redemption code expired on ${claim.expiresAt ? new Date(claim.expiresAt).toLocaleDateString() : 'an earlier date'} and can no longer be redeemed.`,
+      claim: enrichClaim(claim),
+    };
+  }
+
+  claim.status = 'Redeemed';
+  claim.redeemedAt = new Date().toISOString();
+  claim.redeemedBy = String(redeemedBy || 'Store Representative').trim() || 'Store Representative';
+  save();
+
+  return {
+    ok: true,
+    claim: enrichClaim(claim),
+    reseller: getReseller(claim.resellerId),
+  };
+}
+
+function getAllOfferClaimsAdmin(filters = {}) {
+  const d = load();
+  const customers = Array.isArray(d.resellerCustomers) ? d.resellerCustomers : [];
+  const custMap = new Map(customers.map(c => [c.id, c]));
+  const rawClaims = Array.isArray(d.offerClaims) ? d.offerClaims : [];
+
+  const allEnriched = rawClaims
+    .map(c => enrichClaim(c, custMap))
+    .sort((a, b) => String(b.generatedAt || '').localeCompare(String(a.generatedAt || '')));
+
+  const perResellerMap = new Map();
+  for (const r of (d.resellers || [])) {
+    const code = r.code || r.id;
+    perResellerMap.set(code, {
+      resellerId: code,
+      resellerName: r.name,
+      resellerLogo: r.logo || '',
+      total: 0,
+      generated: 0,
+      redeemed: 0,
+      expired: 0,
+      optedIn: 0,
+    });
+  }
+
+  for (const cl of allEnriched) {
+    if (!perResellerMap.has(cl.resellerId)) {
+      perResellerMap.set(cl.resellerId, {
+        resellerId: cl.resellerId,
+        resellerName: cl.resellerName || cl.resellerId,
+        resellerLogo: cl.resellerLogo || '',
+        total: 0,
+        generated: 0,
+        redeemed: 0,
+        expired: 0,
+        optedIn: 0,
+      });
+    }
+    const bucket = perResellerMap.get(cl.resellerId);
+    bucket.total += 1;
+    if (cl.effectiveStatus === 'Redeemed') bucket.redeemed += 1;
+    else if (cl.effectiveStatus === 'Expired') bucket.expired += 1;
+    else bucket.generated += 1;
+    if (cl.marketingOptIn) bucket.optedIn += 1;
+  }
+
+  const summary = {
+    total: allEnriched.length,
+    generated: allEnriched.filter(c => c.effectiveStatus === 'Generated').length,
+    redeemed: allEnriched.filter(c => c.effectiveStatus === 'Redeemed').length,
+    expired: allEnriched.filter(c => c.effectiveStatus === 'Expired').length,
+    optedIn: allEnriched.filter(c => c.marketingOptIn).length,
+    uniqueCustomersOptedIn: customers.filter(c => Boolean(c.marketingConsent)).length,
+  };
+
+  let filtered = allEnriched;
+  if (filters.resellerId && filters.resellerId !== 'ALL') {
+    const target = String(filters.resellerId).trim().toUpperCase();
+    filtered = filtered.filter(c => String(c.resellerId || '').toUpperCase() === target);
+  }
+  if (filters.status && filters.status !== 'ALL') {
+    filtered = filtered.filter(c => c.effectiveStatus === filters.status);
+  }
+  if (filters.offerId && filters.offerId !== 'ALL') {
+    filtered = filtered.filter(c => c.offerId === filters.offerId);
+  }
+  if (filters.marketingOptIn === 'opted_in') {
+    filtered = filtered.filter(c => c.marketingOptIn === true);
+  } else if (filters.marketingOptIn === 'unsubscribed') {
+    filtered = filtered.filter(c => Boolean(c.marketingUnsubscribedAt) && !c.marketingOptIn);
+  } else if (filters.marketingOptIn === 'not_opted_in') {
+    filtered = filtered.filter(c => !c.marketingOptIn);
+  }
+  if (filters.search) {
+    const q = String(filters.search).trim().toLowerCase();
+    filtered = filtered.filter(c =>
+      (c.code || '').toLowerCase().includes(q) ||
+      (c.customerName || '').toLowerCase().includes(q) ||
+      (c.customerEmail || '').toLowerCase().includes(q) ||
+      (c.customerMobile || '').toLowerCase().includes(q) ||
+      (c.resellerName || '').toLowerCase().includes(q) ||
+      (c.offerTitle || '').toLowerCase().includes(q)
+    );
+  }
+
+  const notifications = Array.isArray(d.adornNotifications) ? d.adornNotifications : [];
+  const notificationsUnread = notifications.filter(n => !n.read).length;
+
+  return {
+    claims: filtered,
+    summary,
+    perReseller: Array.from(perResellerMap.values()).sort((a, b) => b.total - a.total),
+    settings: getScanClaimSettings(),
+    offers: getResellerOffers(),
+    notificationsUnread,
+  };
+}
+
+function getAdornNotifications({ unreadOnly = false } = {}) {
+  const d = load();
+  const list = Array.isArray(d.adornNotifications) ? d.adornNotifications : [];
+  const notifications = unreadOnly ? list.filter(n => !n.read) : list;
+  return {
+    notifications,
+    unreadCount: list.filter(n => !n.read).length,
+    totalCount: list.length,
+  };
+}
+
+function markAdornNotificationRead(id) {
+  const d = load();
+  if (!Array.isArray(d.adornNotifications)) d.adornNotifications = [];
+  if (id === 'all') {
+    d.adornNotifications.forEach(n => { n.read = true; });
+  } else {
+    const item = d.adornNotifications.find(n => n.id === id);
+    if (!item) return { ok: false, error: 'Notification not found.' };
+    item.read = true;
+  }
+  save();
+  return {
+    ok: true,
+    unreadCount: d.adornNotifications.filter(n => !n.read).length,
+  };
+}
+
+function updateCustomerMarketingConsent({ customerId = '', email = '', unsubscribeToken = '', optedIn = false } = {}) {
+  const d = load();
+  const list = Array.isArray(d.resellerCustomers) ? d.resellerCustomers : [];
+  let customer = null;
+  if (customerId) {
+    customer = list.find(c => c.id === customerId) || null;
+  } else if (unsubscribeToken) {
+    customer = list.find(c => c.unsubscribeToken === unsubscribeToken) || null;
+  } else if (email) {
+    const em = String(email).trim().toLowerCase();
+    customer = list.find(c => (c.email || '').toLowerCase() === em) || null;
+  }
+  if (!customer) {
+    return { ok: false, status: 404, error: 'Customer record not found for marketing preference update.' };
+  }
+  const now = new Date().toISOString();
+  customer.marketingConsent = Boolean(optedIn);
+  if (optedIn) {
+    customer.marketingConsentAt = now;
+    customer.marketingUnsubscribedAt = null;
+  } else {
+    customer.marketingUnsubscribedAt = now;
+  }
+  save();
+  return {
+    ok: true,
+    customer: sanitizeCustomer(customer, customer.registeredResellerId || ''),
+  };
+}
+
+function authenticateResellerPartner(username, password) {
+  const key = normalizePortalUsername(username);
+  if (!key || !password) {
+    return { ok: false, status: 400, error: 'Please enter your Reseller Portal username and password.' };
+  }
+  const d = load();
+  const list = Array.isArray(d.resellers) ? d.resellers : [];
+  const reseller = list.find(r =>
+    r.portalPasswordHash && (
+      (r.portalUsername && normalizePortalUsername(r.portalUsername) === key) ||
+      normalizePortalUsername(r.code || r.id) === key
+    )
+  );
+  if (!reseller || !verifyPassword(password, reseller.portalPasswordHash)) {
+    return { ok: false, status: 401, error: 'Invalid reseller portal username/ID or password.' };
+  }
+  if ((reseller.status || 'Active') === 'Inactive') {
+    return { ok: false, status: 403, error: 'Your reseller portal access is currently inactive. Please contact ADORN.' };
+  }
+  return { ok: true, reseller: sanitizeReseller(reseller) };
+}
+
+function getResellerPortalSummary(resellerIdOrCode, filters = {}) {
+  const reseller = getReseller(resellerIdOrCode);
+  if (!reseller) return null;
+  const rCode = String(reseller.code || reseller.id).toUpperCase();
+
+  const d = load();
+  const rawClaims = Array.isArray(d.offerClaims) ? d.offerClaims : [];
+  const ownClaims = rawClaims
+    .filter(c => String(c.resellerId || '').toUpperCase() === rCode)
+    .map(c => ({
+      id: c.id,
+      code: c.code,
+      resellerId: c.resellerId,
+      resellerName: c.resellerName,
+      offerId: c.offerId,
+      offerTitle: c.offerTitle,
+      spendLabel: c.spendLabel,
+      spendAed: c.spendAed,
+      customerName: c.customerName,
+      customerEmail: c.customerEmail,
+      customerMobile: c.customerMobile,
+      effectiveStatus: getEffectiveClaimStatus(c),
+      status: getEffectiveClaimStatus(c),
+      expiryDays: c.expiryDays,
+      expiresAt: c.expiresAt,
+      generatedAt: c.generatedAt,
+      redeemedAt: c.redeemedAt || null,
+      redeemedBy: c.redeemedBy || '',
+    }))
+    .sort((a, b) => String(b.generatedAt || '').localeCompare(String(a.generatedAt || '')));
+
+  const summary = {
+    total: ownClaims.length,
+    generated: ownClaims.filter(c => c.effectiveStatus === 'Generated').length,
+    redeemed: ownClaims.filter(c => c.effectiveStatus === 'Redeemed').length,
+    expired: ownClaims.filter(c => c.effectiveStatus === 'Expired').length,
+  };
+
+  let filtered = ownClaims;
+  if (filters.status && filters.status !== 'ALL') {
+    filtered = filtered.filter(c => c.effectiveStatus === filters.status);
+  }
+  if (filters.offerId && filters.offerId !== 'ALL') {
+    filtered = filtered.filter(c => c.offerId === filters.offerId);
+  }
+  if (filters.search) {
+    const q = String(filters.search).trim().toLowerCase();
+    filtered = filtered.filter(c =>
+      (c.code || '').toLowerCase().includes(q) ||
+      (c.customerName || '').toLowerCase().includes(q) ||
+      (c.customerMobile || '').toLowerCase().includes(q) ||
+      (c.offerTitle || '').toLowerCase().includes(q)
+    );
+  }
+
+  return {
+    reseller,
+    claims: filtered,
+    summary,
+    offers: getResellerOffers({ activeOnly: true }),
+    settings: getScanClaimSettings(),
+  };
+}
+
 function getCustomerPortalSummary(customerId) {
   const d = load();
   const customer = (d.resellerCustomers || []).find(c => c.id === customerId);
   if (!customer) return null;
 
-  const invoices = (d.resellerInvoices || [])
-    .filter(inv => inv.customerId === customerId)
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  const rawClaims = (d.offerClaims || [])
+    .filter(cl => cl.customerId === customerId)
+    .sort((a, b) => String(b.generatedAt || '').localeCompare(String(a.generatedAt || '')));
+  const custMap = new Map([[customer.id, customer]]);
+  const claims = rawClaims.map(c => enrichClaim(c, custMap));
 
-  const redemptions = (d.resellerRedemptions || [])
-    .filter(rdm => rdm.customerId === customerId)
-    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
-
-  const wallets = customer.wallets && typeof customer.wallets === 'object' ? customer.wallets : {};
-  const resellerCodes = new Set([
-    ...(customer.registeredResellerId ? [customer.registeredResellerId] : []),
-    ...Object.keys(wallets),
-    ...invoices.map(i => i.resellerId),
-    ...redemptions.map(r => r.resellerId),
-  ]);
-
-  const resellerWallets = [];
-  for (const code of resellerCodes) {
+  const storeMap = new Map();
+  for (const cl of claims) {
+    const code = cl.resellerId;
     if (!code) continue;
-    const resellerObj = getReseller(code);
-    const invsForStore = invoices.filter(i => i.resellerId === code);
-    const rdmsForStore = redemptions.filter(r => r.resellerId === code);
-    const totalEarned = invsForStore.reduce((sum, i) => sum + (Number(i.pointsEarned) || 0), 0);
-    const totalRedeemed = rdmsForStore.reduce((sum, r) => sum + (Number(r.pointsRedeemed) || 0), 0);
-    const pointsBalance = Number(wallets[code] || 0);
-
-    resellerWallets.push({
-      resellerId: code,
-      resellerName: (resellerObj && resellerObj.name) || (invsForStore[0]?.resellerName) || (code === customer.registeredResellerId ? customer.registeredResellerName : code),
-      resellerLogo: (resellerObj && resellerObj.logo) || '',
-      resellerCity: (resellerObj && (resellerObj.city || resellerObj.address)) || '',
-      resellerMobile: (resellerObj && (resellerObj.mobileNumber || resellerObj.contactNumber)) || '',
-      pointsBalance,
-      totalEarned,
-      totalRedeemed,
-      invoiceCount: invsForStore.length,
-    });
+    if (!storeMap.has(code)) {
+      const rObj = getReseller(code);
+      storeMap.set(code, {
+        resellerId: code,
+        resellerName: (rObj && rObj.name) || cl.resellerName || code,
+        resellerLogo: (rObj && rObj.logo) || cl.resellerLogo || '',
+        resellerCity: (rObj && (rObj.city || rObj.address)) || '',
+        resellerMobile: (rObj && (rObj.mobileNumber || rObj.contactNumber)) || '',
+        totalClaims: 0,
+        activeClaims: 0,
+        redeemedClaims: 0,
+        expiredClaims: 0,
+      });
+    }
+    const st = storeMap.get(code);
+    st.totalClaims += 1;
+    if (cl.effectiveStatus === 'Redeemed') st.redeemedClaims += 1;
+    else if (cl.effectiveStatus === 'Expired') st.expiredClaims += 1;
+    else st.activeClaims += 1;
   }
-
-  resellerWallets.sort((a, b) => b.pointsBalance - a.pointsBalance || b.totalEarned - a.totalEarned);
-
-  const totalPointsBalance = resellerWallets.reduce((s, w) => s + w.pointsBalance, 0);
-  const totalEarnedPoints = invoices.reduce((s, i) => s + (Number(i.pointsEarned) || 0), 0);
-  const totalRedeemedPoints = redemptions.reduce((s, r) => s + (Number(r.pointsRedeemed) || 0), 0);
 
   return {
     customer: sanitizeCustomer(customer, customer.registeredResellerId || ''),
-    totalPointsBalance,
-    totalEarnedPoints,
-    totalRedeemedPoints,
-    resellerWallets,
-    invoices,
-    redemptions,
-    offers: RESELLER_OFFERS,
+    claims,
+    resellerStores: Array.from(storeMap.values()),
+    offers: getResellerOffers({ activeOnly: true }),
+    settings: getScanClaimSettings(),
   };
 }
 
@@ -1859,8 +2665,13 @@ module.exports = {
   getInsights, getInsight, addInsight, updateInsight, deleteInsight, getNextInsightEdition,
   getInsightComments, addInsightComment, deleteInsightComment,
   getResellers, getReseller, addReseller, updateReseller, deleteReseller,
-  RESELLER_OFFERS, registerResellerCustomer, findCustomerById, authenticateResellerCustomer,
+  RESELLER_OFFERS, getResellerOffers, addResellerOffer, updateResellerOffer, deleteResellerOffer,
+  registerResellerCustomer, findCustomerById, authenticateResellerCustomer,
   getCustomerWalletForReseller, submitCustomerInvoice, redeemResellerPoints,
   getResellerLoyaltyAdmin, markResellerRedemptionUsed, getCustomerPortalSummary,
+  getScanClaimSettings, getInternalSmtpConfig, updateScanClaimSettings, recordEmailLog, getEmailLogs,
+  createOfferClaim, lookupOfferClaim, redeemOfferClaim,
+  getAllOfferClaimsAdmin, getAdornNotifications, markAdornNotificationRead, updateCustomerMarketingConsent,
+  authenticateResellerPartner, getResellerPortalSummary,
   getErpDayActivities, getErpDayActivity, createErpDayActivity, updateErpDayActivity, deleteErpDayActivity,
 };

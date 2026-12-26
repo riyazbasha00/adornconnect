@@ -144,6 +144,9 @@
 .footer-back-top:hover{transform:translateY(-3px);box-shadow:0 8px 28px rgba(255,154,61,0.4)}
 
 /* --- Mobile --- */
+@media(max-width:1024px){
+  .footer-inner{grid-template-columns:1.4fr 1fr 1.1fr;gap:28px}
+}
 @media(max-width:768px){
   .footer-newsletter{flex-direction:column;text-align:center;padding:24px 0}
   .fn-form{width:100%}
@@ -153,7 +156,7 @@
   .footer-inner{grid-template-columns:1fr;gap:28px;padding-bottom:28px}
   .about-stats{flex-wrap:wrap}
   .about-stat{min-width:calc(50% - 4px)}
-  .footer-bottom-inner{flex-direction:column;text-align:center}
-  .fb-contact{justify-content:center}
+  .footer-bottom-inner{flex-direction:column;text-align:center;gap:10px}
+  .fb-contact{justify-content:center;flex-wrap:wrap;gap:8px 14px}
   .footer-back-top{bottom:16px;right:16px;width:36px;height:36px;font-size:.75rem}
 }

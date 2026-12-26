@@ -440,14 +440,25 @@
   margin-bottom: 40px;
 }
 
-@media(max-width:768px){
-  .admin-layout{flex-direction:column;padding:12px}
-  .admin-sidebar{width:100%;position:static;display:flex;gap:4px;overflow-x:auto;padding:12px}
+@media(max-width:1024px){
+  .admin-layout{flex-direction:column;padding:16px}
+  .admin-sidebar{width:100%;position:static;display:flex;gap:6px;overflow-x:auto;padding:12px;-webkit-overflow-scrolling:touch}
   .admin-sidebar h2{display:none}
-  .admin-sidebar a{white-space:nowrap;font-size:.75rem}
+  .admin-sidebar a{white-space:nowrap;font-size:.78rem;flex-shrink:0}
+}
+@media(max-width:768px){
+  .admin-layout{padding:12px}
+  .admin-sidebar a{font-size:.75rem}
   .modal-grid{grid-template-columns:1fr}
   .tab-actions{flex-wrap:wrap}
   .enr-admin-filter-bar{flex-direction:column}
   .enr-admin-selects{flex-direction:column}
   .cert-modal-toolbar{flex-direction:column;gap:12px}
+}
+@media(max-width:480px){
+  .dash-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .dash-card{padding:16px 12px}
+  .modal{padding:20px 16px}
+  .tab-actions{width:100%}
+  .tab-actions > *{flex:1 1 auto;justify-content:center}
 }

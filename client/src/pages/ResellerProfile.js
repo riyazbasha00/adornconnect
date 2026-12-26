@@ -45,6 +45,7 @@ export default function ResellerProfile() {
   const [lookupInput, setLookupInput] = useState(id || '');
   const [reseller, setReseller] = useState(null);
   const [offers, setOffers] = useState([]);
+  const [settings, setSettings] = useState(null);
   const [showWizard, setShowWizard] = useState(false);
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState('');
@@ -54,6 +55,7 @@ export default function ResellerProfile() {
     if (!id) {
       setReseller(null);
       setOffers([]);
+      setSettings(null);
       setShowWizard(false);
       setLoading(false);
       setError('');
@@ -69,10 +71,12 @@ export default function ResellerProfile() {
         if (res && res.found && res.reseller) {
           setReseller(res.reseller);
           setOffers(Array.isArray(res.offers) ? res.offers : []);
+          setSettings(res.settings || null);
           setShowWizard(true);
         } else {
           setReseller(null);
           setOffers([]);
+          setSettings(null);
           setShowWizard(false);
           setError('Authorized reseller not found.');
         }
@@ -81,6 +85,7 @@ export default function ResellerProfile() {
         if (!active) return;
         setReseller(null);
         setOffers([]);
+        setSettings(null);
         setShowWizard(false);
         setError(err.message || 'Authorized reseller not found.');
       })
@@ -110,8 +115,8 @@ export default function ResellerProfile() {
   return (
     <div className="reseller-page">
       <SEO
-        title={reseller ? `${reseller.name} — ADORN Scan to Win & Authorized Reseller` : 'Verify ADORN Authorized Reseller'}
-        description={reseller ? `Scan to Win & Loyalty Offers with ${reseller.name} — Official ADORN Authorized Reseller.` : 'Verify an authorized ADORN reseller by ID or QR code.'}
+        title={reseller ? `${reseller.name} — ADORN Scan & Claim Offers` : 'Verify ADORN Authorized Reseller'}
+        description={reseller ? `Scan & Claim Special Offers with ${reseller.name} — Official ADORN Authorized Reseller.` : 'Verify an authorized ADORN reseller by ID or QR code.'}
         url={id ? `/reseller/${encodeURIComponent(id)}` : '/reseller'}
       />
 
@@ -119,6 +124,7 @@ export default function ResellerProfile() {
         <ScanToWinWizard
           reseller={reseller}
           offers={offers}
+          settings={settings}
           onClose={() => setShowWizard(false)}
         />
       )}
@@ -129,7 +135,7 @@ export default function ResellerProfile() {
             <i className="fas fa-store" aria-hidden="true"></i> Partner Verification
           </span>
           <h1>ADORN Authorized Reseller</h1>
-          <p>Verify reseller credentials, explore special offers, and earn loyalty points</p>
+          <p>Verify reseller credentials, explore special offers, and claim instant offer codes</p>
 
           <form className="rsl-lookup-form" onSubmit={handleLookup}>
             <label htmlFor="rsl-code-input" className="rsl-sr-only">
@@ -169,21 +175,28 @@ export default function ResellerProfile() {
             <i className="fas fa-qrcode" aria-hidden="true"></i>
             <h2>Scan a Reseller QR Code or Enter Code Above</h2>
             <p>
-              Enter a valid ADORN reseller code (such as <code>RSL-001</code>) or scan an authorized reseller&apos;s QR badge to open Scan-to-Win offers, register, upload invoices, and redeem loyalty points.
+              Enter a valid ADORN reseller code (such as <code>RSL-001</code>) or scan an authorized reseller&apos;s QR badge to open Scan &amp; Claim offers and receive your unique single-use redemption code.
             </p>
           </div>
         ) : (
           <article className="rsl-profile-card">
             <div className="rsl-card-top">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                <img src={LOGO} alt="ADORN" className="rsl-logo" />
-                {reseller.logo && (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
+                {reseller.logo ? (
                   <img
                     src={imgUrl(reseller.logo)}
-                    alt={reseller.name}
-                    style={{ maxHeight: 38, maxWidth: 140, objectFit: 'contain' }}
+                    alt={`${reseller.name} logo`}
+                    style={{ maxHeight: 54, maxWidth: 180, objectFit: 'contain' }}
                   />
+                ) : (
+                  <strong style={{ fontSize: '1.15rem', color: '#1e1b4b' }}>{reseller.name}</strong>
                 )}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <img src={LOGO} alt="ADORN" style={{ height: 20, width: 'auto' }} />
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Powered by ADORN
+                  </span>
+                </div>
               </div>
               <div className={`rsl-status-pill ${isActive ? 'is-active' : 'is-inactive'}`}>
                 <i className={`fas ${isActive ? 'fa-check-circle' : 'fa-ban'}`} aria-hidden="true"></i>
@@ -272,7 +285,7 @@ export default function ResellerProfile() {
                     style={{ background: 'linear-gradient(135deg, #6d28d9, #4c1d95)' }}
                     onClick={() => setShowWizard(true)}
                   >
-                    <i className="fas fa-gift" aria-hidden="true"></i> Scan to Win &amp; Loyalty Offers
+                    <i className="fas fa-gift" aria-hidden="true"></i> Scan &amp; Claim Special Offers
                   </button>
                   <button type="button" className="rsl-products-btn" onClick={() => downloadVCard(reseller)}>
                     <i className="fas fa-address-card" aria-hidden="true" style={{ marginRight: 6 }}></i> Save Contact (.vcf)

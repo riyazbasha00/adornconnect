@@ -5,8 +5,16 @@ const {
   findCustomerById,
   getCustomerPortalSummary,
   redeemResellerPoints,
+  updateCustomerMarketingConsent,
 } = require('../db');
+const { dispatchMarketingConsentEmails } = require('../utils/mailer');
 const { signToken, verifyToken } = require('../middleware/erpAuth');
+
+function getAppBaseUrl(req) {
+  if (req.headers && req.headers.origin) return req.headers.origin;
+  const host = req.get && req.get('host');
+  return host ? `${req.protocol || 'https'}://${host}` : 'https://adornconnect.com';
+}
 
 function signCustomerToken(customer) {
   return signToken({
@@ -66,6 +74,51 @@ router.post('/redeem', requireCustomerAuth, (req, res) => {
     ok: true,
     redemption: result.redemption,
     ...summary,
+  });
+});
+
+// POST /api/customer/marketing-consent (Authenticated opt-in / unsubscribe toggle)
+router.post('/marketing-consent', requireCustomerAuth, async (req, res) => {
+  const optedIn = Boolean(req.body?.optedIn);
+  const result = updateCustomerMarketingConsent({
+    customerId: req.customer.id,
+    optedIn,
+  });
+  if (!result.ok) {
+    return res.status(result.status || 400).json({ error: result.error });
+  }
+  await dispatchMarketingConsentEmails({
+    customer: result.customer,
+    optedIn,
+    baseUrl: getAppBaseUrl(req),
+  }).catch(() => []);
+  const summary = getCustomerPortalSummary(req.customer.id);
+  res.json({ ok: true, ...summary });
+});
+
+// POST /api/customer/unsubscribe (One-click unsubscribe via token or email)
+router.post('/unsubscribe', async (req, res) => {
+  const { unsubscribeToken, email } = req.body || {};
+  if (!unsubscribeToken && !email) {
+    return res.status(400).json({ error: 'Email address or unsubscribe token is required.' });
+  }
+  const result = updateCustomerMarketingConsent({
+    unsubscribeToken: String(unsubscribeToken || '').trim(),
+    email: String(email || '').trim().toLowerCase(),
+    optedIn: false,
+  });
+  if (!result.ok) {
+    return res.status(result.status || 404).json({ error: result.error });
+  }
+  await dispatchMarketingConsentEmails({
+    customer: result.customer,
+    optedIn: false,
+    baseUrl: getAppBaseUrl(req),
+  }).catch(() => []);
+  res.json({
+    ok: true,
+    customer: result.customer,
+    message: 'You have been unsubscribed from future ADORN promotional updates.',
   });
 });
 

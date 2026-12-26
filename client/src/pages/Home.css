@@ -348,6 +348,7 @@
   padding: 76px 0;
   background: var(--gray-50);
   position: relative;
+  overflow-x: clip;
 }
 
 .about-who-grid {
@@ -986,12 +987,13 @@
 
 .web-certs-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 28px;
   align-items: stretch;
 }
 
 .certs-card {
+  min-width: 0;
   background: #fff;
   border: 1px solid var(--gray-200);
   border-radius: 16px;
@@ -1614,7 +1616,7 @@
   .web-why-grid, .web-pvm-grid, .web-choose-grid, .web-values-grid { grid-template-columns: repeat(2,1fr) }
   .web-why-card:nth-child(3), .web-pvm-card:nth-child(3) { grid-column: 1 / -1; max-width: 480px; margin: 0 auto; width: 100% }
   .web-choose-grid .web-choose-card:last-child:nth-child(odd), .web-values-grid .web-value-card:last-child:nth-child(odd) { grid-column: 1 / -1; max-width: 480px; margin: 0 auto; width: 100% }
-  .web-certs-grid { grid-template-columns: 1fr; gap: 24px }
+  .web-certs-grid { grid-template-columns: minmax(0, 1fr); gap: 24px }
   .certs-iso-banner { flex-direction: column; align-items: flex-start; gap: 20px }
   .iso-banner-left { max-width: 100% }
   .iso-badges-grid { width: 100%; grid-template-columns: repeat(2, 1fr) }
@@ -1642,8 +1644,8 @@
   .hero-btn { justify-content: center; padding: 13px 20px; font-size: .85rem; border-radius: 10px; width: 100%; max-width: 320px }
   .hero-wave svg { height: 40px }
 
-  .hero-orb-1 { width: 180px; height: 180px; opacity: .15 }
-  .hero-orb-2 { width: 140px; height: 140px; opacity: .12 }
+  .hero-orb-1 { width: 180px; height: 180px; opacity: .15; right: 0 }
+  .hero-orb-2 { width: 140px; height: 140px; opacity: .12; left: 0 }
   .floating-shape { display: none }
 
   .about-who-grid { grid-template-columns: 1fr; gap: 20px; margin-bottom: 32px }
@@ -1764,9 +1766,9 @@
   }
   .web-cta { padding: 32px 0 16px }
   .web-about-inner h2, .web-who-inner h2 { font-size: 1.25rem }
-  .web-why-grid, .web-pvm-grid, .web-choose-grid, .web-values-grid { grid-template-columns: 1fr }
+  .web-why-grid, .web-pvm-grid, .web-choose-grid, .web-values-grid { grid-template-columns: minmax(0, 1fr) }
   .web-why-card:nth-child(3), .web-pvm-card:nth-child(3), .web-choose-card:nth-child(3), .web-value-card:nth-child(3) { grid-column: auto; max-width: none; margin: 0 }
-  .web-solutions-grid { grid-template-columns: repeat(2,1fr) }
+  .web-solutions-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .web-solutions-grid .web-solution-card:last-child:nth-child(odd) { grid-column: 1 / -1; max-width: 360px; margin: 0 auto; width: 100% }
   .web-why-card, .web-pvm-card, .web-choose-card, .web-value-card, .web-solution-card { padding: 22px 18px }
   .web-cta-inner { padding: 36px 24px }
@@ -1785,7 +1787,7 @@
   .hero-content h1 { font-size: 1.3rem }
   .hero-badge { font-size: .55rem; letter-spacing: 1px; padding: 4px 9px }
   .hero-wave svg { height: 28px }
-  .web-solutions-grid { grid-template-columns: 1fr }
+  .web-solutions-grid { grid-template-columns: minmax(0, 1fr) }
   .web-cta-inner { padding: 32px 20px; border-radius: 14px }
   .section-wave svg { height: 24px }
   .about-bridge::before { height: 3px }

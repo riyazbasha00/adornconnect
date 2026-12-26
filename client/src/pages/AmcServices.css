@@ -1214,3 +1214,16 @@
     font-size: 1.85rem;
   }
 }
+
+@media (max-width: 480px) {
+  .amc-hero-highlights {
+    grid-template-columns: 1fr;
+  }
+  .amc-prop-left,
+  .amc-prop-right {
+    padding: 22px 16px;
+  }
+  .amc-hero-title {
+    font-size: 1.55rem;
+  }
+}

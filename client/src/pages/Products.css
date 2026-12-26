@@ -32,9 +32,12 @@
 .empty-state i{font-size:3rem;margin-bottom:12px;display:block}
 .empty-state p{font-size:.9rem}
 
-@media(max-width:768px){
-  .products-page{grid-template-columns:1fr}
-  .sidebar-filter{position:static;margin-bottom:16px}
-  .filter-cats{flex-direction:row;flex-wrap:wrap;gap:4px}
-  .filter-cat{font-size:.75rem;padding:5px 10px;background:var(--gray-50)}
+@media(max-width:1024px){
+  .products-page{grid-template-columns:220px 1fr;gap:20px}
+}
+@media(max-width:820px){
+  .products-page{grid-template-columns:1fr;gap:18px;padding-top:18px}
+  .sidebar-filter{position:static;margin-bottom:8px;padding:16px}
+  .filter-cats{flex-direction:row;flex-wrap:wrap;gap:6px}
+  .filter-cat{font-size:.75rem;padding:6px 10px;background:var(--gray-50)}
 }
